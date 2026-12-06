@@ -1141,8 +1141,9 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         }
         switchRow("Double-tap the dot for the last app", null, "recent previous switch", get = { store.doubleTapDot }, set = { store.doubleTapDot = it })
         linkRow({ "Show the tour again" }, { "A quick walk through the dot, search, swipes and the menu" }, "tutorial help guide onboarding how") { actions.showTour() }
-        pillRow("Newest recent app", listOf("On the left", "On the right"), "recents search drawer order reverse direction",
-            sub = { "In search's Recent row" }, get = { if (store.recentsRight) 1 else 0 }, set = { store.recentsRight = it == 1 })
+        pillRow("Search's app row", listOf("Left to right", "Right to left"), "recents search drawer order reverse direction right to left",
+            sub = { if (store.recentsRight) "The newest recent app and the best match sit on the right" else "The newest recent app and the best match sit on the left" },
+            get = { if (store.recentsRight) 1 else 0 }, set = { store.recentsRight = it == 1 })
         group("FEEL")
         pillRow("Vibration", listOf("Off", "Light", "Strong"), "haptics buzz", get = { store.haptics.coerceIn(0, 2) }, set = { store.haptics = it })
         pillRow("Opening a ring", listOf("One buzz", "A ripple"), "haptics buzz vibration ripple category",

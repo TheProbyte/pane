@@ -27,7 +27,7 @@ import java.net.URL
  */
 object Updater {
     // GitHub keeps redirecting the old repo name, so this keeps working if the repo is renamed.
-    private const val REPO = "https://api.github.com/repos/TheProbyte/kade-launcher"
+    private const val REPO = "https://api.github.com/repos/TheProbyte/pane"
     private const val LATEST = "$REPO/releases/latest"
     private const val EVERY_MS = 3L * 60 * 60 * 1000
 

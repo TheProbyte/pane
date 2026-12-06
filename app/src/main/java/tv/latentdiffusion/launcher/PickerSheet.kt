@@ -681,8 +681,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
         val show = recents.isNotEmpty()
         recentLabel.visibility = if (show) VISIBLE else GONE
         recentBox.visibility = if (show) VISIBLE else GONE
-        // Newest on the right when asked (recents only; typed matches keep the best one first).
-        val flip = !searching && store.recentsRight
+        // Right to left when asked: the newest recent app, or the best match while typing, sits on the right.
+        val flip = store.recentsRight
         for (k in 0 until TOP) {
             val app = recents.getOrNull(if (flip) TOP - 1 - k else k)
             val cell = AppCell(context)
