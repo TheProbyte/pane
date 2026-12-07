@@ -22,6 +22,8 @@ wake
 alive() {
   if [ "$(timeout 15 "$A" get-state 2>/dev/null)" != "device" ]; then
     echo "::error::The emulator stopped answering before $1."
+    pgrep -f qemu-system > /dev/null && echo "Its process is still running." || echo "Its process is gone."
+    "$A" devices || true
     tail -60 "$OUT/live.txt"
     exit 1
   fi

@@ -704,6 +704,9 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
      */
     private fun syncWallpaper(force: Boolean, report: ((Boolean) -> Unit)? = null) {
         if (!store.setupDone && !force) return
+        // Screenshots on an emulator: its wallpaper is left alone (changing it restarts half the system and stops it);
+        // Bloom paints the backdrop itself, as it does while a wallpaper is on its way.
+        if (HomeBackdrop.soft) { wallpaperOk = false; report?.invoke(false); return }
         val mode = store.backdrop
         val photo = if (mode == 2) backdrop else null
         if (mode == 2 && photo == null) return // photo still loading; this runs again once it's in
