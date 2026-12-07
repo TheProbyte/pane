@@ -31,7 +31,7 @@ import kotlin.math.sqrt
  * Swipe left on the home screen and a blank pane of frosted glass follows your finger in from the right: the
  * calendar's own glass, edge and spring, from the other side. Draw on it with a finger (two fingers tapped: take
  * back the last line; two fingers swiped right: put it away). Low on the right, three small round buttons: the
- * pen's options (colour and thickness, in a card that rises over them), Aa (type words in the middle of the
+ * pen's options (colour, thickness, the eraser and Clear page, in a card that rises over them), Aa (type words in the middle of the
  * page instead) and back. Back, the back button, or two fingers put it away, and what you drew and typed goes
  * into Notes as a new note, and the page is blank again. Without Notes it keeps it here for next time.
  */
@@ -41,8 +41,8 @@ class ScratchPad(
     private val store: Store,
     /** The home screen as it looks now, in screen coordinates (blurred into the glass). */
     private val drawHome: (Canvas) -> Unit,
-    /** "Saved to Notes" and the like, on the home screen's pill; true when Notes has it (the pill offers Open). */
-    private val say: (String, Boolean) -> Unit,
+    /** "Saved to Notes" and the like, on the home screen's pill, with its action ("OPEN", "UNDO") and what it does. */
+    private val say: (String, String, (() -> Unit)?) -> Unit,
 ) : FrameLayout(ctx) {
 
     private val d = resources.displayMetrics.density
@@ -64,6 +64,16 @@ class ScratchPad(
 
     private val strokes = ArrayList<Line>()
     private var live: ArrayList<Float>? = null
+
+    /** What two fingers tapped take back: a line drawn, or lines rubbed out or cleared (and the words cleared). */
+    private class Step(val added: Line?, val removed: List<Pair<Int, Line>>, val words: String? = null)
+    private val steps = ArrayList<Step>()
+    /** The eraser: a finger rubs out whole lines it passes over. */
+    private var erasing = false
+    private var rubbing: ArrayList<Pair<Int, Line>>? = null
+    private var rubX = 0f
+    private var rubY = 0f
+    private val rubRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -189,19 +199,30 @@ class ScratchPad(
         live = null
         stopTyping()
         val text = words.text.toString().trim()
+        var tell: (() -> Unit)? = null
         if (strokes.isNotEmpty() || text.isNotEmpty()) {
             if (notesThere && sendToNotes(text)) {
                 strokes.clear()
+                steps.clear()
                 words.setText("")
                 words.visibility = GONE
                 store.scratch = ""
-                say("Saved to Notes", true)
+                tell = {
+                    say("Saved to Notes", "OPEN") {
+                        // Straight to Notes, where the new note is at the top.
+                        try {
+                            context.packageManager.getLaunchIntentForPackage(NOTES)?.let { context.startActivity(it) }
+                        } catch (e: Exception) { }
+                    }
+                }
             } else {
                 store.scratch = keptJson()
-                if (!notesThere) say("Kept here (Notes isn't installed)", false)
+                if (!notesThere) tell = { say("Kept here (Notes isn't installed)", "OK", null) }
             }
         } else store.scratch = ""
         slideOut(v)
+        // Said once the pad is on its way (the pill sits where home has it, not over the pad's buttons).
+        tell?.invoke()
     }
 
     /** A small spring (stiffness in 1/s², damping ratio), stepped each frame; never overshoots past fully in. */
@@ -370,6 +391,12 @@ class ScratchPad(
         c.translate(x0, 0f)
         for (s in strokes) drawLine(c, s.p, s.p.size, s.color, s.w)
         live?.let { l -> drawLine(c, FloatArray(l.size) { l[it] }, l.size, penColor, penWidth) }
+        if (rubbing != null) {
+            // Where the eraser is under your finger.
+            rubRing.strokeWidth = 1.5f * d
+            rubRing.color = Retro.withAlpha(Retro.INK, 0.55f)
+            c.drawCircle(rubX, rubY, RUB * d, rubRing)
+        }
         if (strokes.isEmpty() && live == null && !typing && words.text.isNullOrEmpty()) {
             // A quiet word in the middle until you start.
             val mid = (h - imeH) * 0.45f
@@ -439,7 +466,12 @@ class ScratchPad(
                     glyphText.color = Retro.withAlpha(Retro.INK, 0.9f)
                     c.drawText("Aa", cx, cy + glyphText.textSize * 0.35f, glyphText)
                 }
-                else -> {
+                else -> if (erasing) {
+                    // The eraser: an empty round.
+                    glyph.strokeWidth = 1.8f * d
+                    glyph.color = Retro.withAlpha(Retro.INK, 0.85f)
+                    c.drawCircle(cx, cy, 7f * d * s, glyph)
+                } else {
                     // The pen as it is: its colour, as thick as it draws (within reason).
                     dot.color = penColor
                     c.drawCircle(cx, cy, (penWidth / 2f).coerceIn(3f * d, 7f * d) * s, dot)
@@ -453,7 +485,7 @@ class ScratchPad(
         val p = optP.value
         if (p <= 0.01f) return
         val a = p.coerceIn(0f, 1f)
-        val ch = 128f * d
+        val ch = 186f * d
         val bottom = btn[0].top - 12f * d + (1f - p) * 24f * d
         card.set(16f * d, bottom - ch, w - 16f * d, bottom)
         val r = 26f * d
@@ -467,7 +499,7 @@ class ScratchPad(
         // Colours along the top row.
         rowColours = card.top + 38f * d
         val cols = colors()
-        val chosen = store.scratchColor.coerceIn(0, COLOURS - 1)
+        val chosen = if (erasing) -1 else store.scratchColor.coerceIn(0, COLOURS - 1)
         for (i in 0 until COLOURS) {
             val x = card.left + 20f * d + inner * (i + 0.5f) / COLOURS
             swatchAt[i] = x
@@ -480,8 +512,8 @@ class ScratchPad(
             }
         }
         // Thicknesses along the bottom row, each a dot as wide as it draws, in the pen's colour.
-        rowSizes = card.bottom - 38f * d
-        val size = store.scratchSize.coerceIn(0, SIZES.size - 1)
+        rowSizes = card.top + 94f * d
+        val size = if (erasing) -1 else store.scratchSize.coerceIn(0, SIZES.size - 1)
         for (i in SIZES.indices) {
             val x = card.left + 20f * d + inner * (i + 0.5f) / SIZES.size
             sizeAt[i] = x
@@ -492,7 +524,29 @@ class ScratchPad(
             dot.color = Retro.withAlpha(penColor, a)
             c.drawCircle(x, rowSizes, max(1.5f * d, SIZES[i] * d / 2f), dot)
         }
+        // The eraser and Clear page, side by side along the bottom.
+        val pb = card.bottom - 16f * d
+        val mid = card.centerX()
+        eraseR.set(card.left + 16f * d, pb - 42f * d, mid - 5f * d, pb)
+        clearR.set(mid + 5f * d, pb - 42f * d, card.right - 16f * d, pb)
+        val canClear = strokes.isNotEmpty() || !words.text.isNullOrEmpty()
+        for ((k, rr) in listOf(eraseR, clearR).withIndex()) {
+            val lit = k == 0 && erasing
+            btnFill.color = Retro.withAlpha(Color.WHITE, (if (lit) 0.18f else 0.07f) * a)
+            c.drawRoundRect(rr, rr.height() / 2f, rr.height() / 2f, btnFill)
+            btnLine.strokeWidth = max(1f, 0.8f * d)
+            btnLine.color = Retro.withAlpha(if (lit) Retro.INK else Color.WHITE, (if (lit) 0.5f else 0.16f) * a)
+            c.drawRoundRect(rr, rr.height() / 2f, rr.height() / 2f, btnLine)
+            pillText.typeface = Fonts.bodyMedium
+            pillText.textSize = 14f * d
+            pillText.color = Retro.withAlpha(Retro.INK, (if (k == 1 && !canClear) 0.35f else 0.9f) * a)
+            c.drawText(if (k == 0) "Eraser" else "Clear page", rr.centerX(), rr.centerY() + pillText.textSize * 0.35f, pillText)
+        }
     }
+
+    private val eraseR = RectF()
+    private val clearR = RectF()
+    private val pillText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     private fun showOptions(on: Boolean) {
         if (optOpen == on) return
@@ -586,12 +640,21 @@ class ScratchPad(
 
     private fun tapOptions(x: Float, y: Float): Boolean {
         if (!optOpen || !card.contains(x, y)) return false
+        val pad = 6f * d
         if (abs(y - rowColours) < 24f * d) {
+            // A colour (or thickness) picks the pen up again, off the eraser.
             val i = swatchAt.indices.minByOrNull { abs(swatchAt[it] - x) } ?: return true
-            if (store.scratchColor != i) { store.scratchColor = i; tick() }
+            if (store.scratchColor != i || erasing) { store.scratchColor = i; erasing = false; tick() }
         } else if (abs(y - rowSizes) < 24f * d) {
             val i = sizeAt.indices.minByOrNull { abs(sizeAt[it] - x) } ?: return true
-            if (store.scratchSize != i) { store.scratchSize = i; tick() }
+            if (store.scratchSize != i || erasing) { store.scratchSize = i; erasing = false; tick() }
+        } else if (x >= eraseR.left - pad && x <= eraseR.right + pad && y >= eraseR.top - pad && y <= eraseR.bottom + pad) {
+            erasing = !erasing
+            tick()
+            // On: the card tucks away so you can rub out straight away.
+            if (erasing) showOptions(false)
+        } else if (x >= clearR.left - pad && x <= clearR.right + pad && y >= clearR.top - pad && y <= clearR.bottom + pad) {
+            clearPage()
         }
         invalidate()
         return true
@@ -628,6 +691,11 @@ class ScratchPad(
                     spent = true
                     return true
                 }
+                if (erasing) {
+                    rubbing = ArrayList()
+                    rub(x, e.y)
+                    return true
+                }
                 live = arrayListOf(x, e.y)
                 invalidate()
             }
@@ -635,6 +703,7 @@ class ScratchPad(
                 // A second finger: this wasn't a line. Tapped: take back the last one; swiped right: put it away.
                 if (pressed >= 0 || spent) return true
                 live = null
+                endRub()
                 twoFingers = true
                 twoX0 = meanX(e)
                 paneAt = translationX
@@ -655,6 +724,11 @@ class ScratchPad(
                     val dx = mx - twoX0
                     if (!closing && dx > 24f * d) closing = true
                     if (closing) setPane(max(openX, paneAt + dx))
+                    return true
+                }
+                if (rubbing != null) {
+                    for (hh in 0 until e.historySize) rub(e.getHistoricalX(hh) - px0, e.getHistoricalY(hh))
+                    rub(x, e.y)
                     return true
                 }
                 val l = live ?: return true
@@ -682,9 +756,10 @@ class ScratchPad(
                     if (vx > 450f * d || (progress < 0.6f && vx > -300f * d)) close(vx) else open(vx)
                     return true
                 }
+                if (rubbing != null) { endRub(); return true }
                 if (twoFingers) {
-                    if (strokes.isNotEmpty()) {
-                        strokes.removeAt(strokes.size - 1)
+                    if (steps.isNotEmpty()) {
+                        undo(steps.removeAt(steps.size - 1))
                         tick()
                     }
                 } else live?.let { l ->
@@ -697,7 +772,9 @@ class ScratchPad(
                     }
                     // A tap is a dot.
                     if (l.size == 2) { l.add(l[0] + 0.5f); l.add(l[1] + 0.5f) }
-                    strokes.add(Line(penColor, penWidth, l.toFloatArray()))
+                    val line = Line(penColor, penWidth, l.toFloatArray())
+                    strokes.add(line)
+                    steps.add(Step(line, emptyList()))
                 }
                 live = null
                 twoFingers = false
@@ -705,6 +782,7 @@ class ScratchPad(
             }
             MotionEvent.ACTION_CANCEL -> {
                 live = null
+                endRub()
                 twoFingers = false
                 pressed = -1
                 pressIn = false
@@ -714,6 +792,81 @@ class ScratchPad(
             }
         }
         return true
+    }
+
+    // ---------------------------------------------------------------- rubbing out, clearing, taking back
+
+    /** The eraser at [x], [y]: any line passing under it goes (kept in order, to be taken back). */
+    private fun rub(x: Float, y: Float) {
+        val got = rubbing ?: return
+        rubX = x; rubY = y
+        var i = strokes.size - 1
+        while (i >= 0) {
+            val s = strokes[i]
+            val r = RUB * d + s.w / 2f
+            var k = 0
+            var hit = false
+            while (k + 1 < s.p.size) {
+                val dx = s.p[k] - x
+                val dy = s.p[k + 1] - y
+                if (dx * dx + dy * dy < r * r) { hit = true; break }
+                k += 2
+            }
+            if (hit) {
+                // Where it was among all lines, counting those rubbed out before it this time.
+                val at = i + got.count { it.first <= i }
+                got.add(at to s)
+                strokes.removeAt(i)
+                tick()
+            }
+            i--
+        }
+        invalidate()
+    }
+
+    private fun endRub() {
+        val got = rubbing ?: return
+        rubbing = null
+        if (got.isNotEmpty()) steps.add(Step(null, got.sortedBy { it.first }))
+        invalidate()
+    }
+
+    /** Clear page: every line and the words go; the pill's Undo brings them back. */
+    private fun clearPage() {
+        val text = words.text.toString()
+        if (strokes.isEmpty() && text.isEmpty()) {
+            if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.REJECT)
+            return
+        }
+        val step = Step(null, strokes.mapIndexed { i, s -> i to s }, text)
+        strokes.clear()
+        stopTyping()
+        words.setText("")
+        words.visibility = GONE
+        steps.add(step)
+        erasing = false
+        showOptions(false)
+        if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        invalidate()
+        say("Page cleared", "UNDO") {
+            if (isOpen && steps.remove(step)) undo(step)
+        }
+    }
+
+    /** While it's open, how much of the bottom the pad's buttons (and card) take: the pill sits above them. */
+    fun coverBottom(): Int {
+        val top = if (optOpen) card.top else btn[0].top
+        return if (top > 0f) (height - top + 4f * d).toInt() else 0
+    }
+
+    private fun undo(step: Step) {
+        step.added?.let { strokes.remove(it) }
+        for ((i, s) in step.removed) strokes.add(i.coerceIn(0, strokes.size), s)
+        if (!step.words.isNullOrEmpty() && words.text.isNullOrEmpty()) {
+            words.setText(step.words)
+            words.visibility = VISIBLE
+        }
+        invalidate()
     }
 
     // ---------------------------------------------------------------- keeping and sending
@@ -743,6 +896,7 @@ class ScratchPad(
     /** Brings back a drawing (and words) kept from before. */
     private fun restore() {
         strokes.clear()
+        steps.clear()
         val j = store.scratch
         if (!j.startsWith("{")) return
         try {
@@ -831,6 +985,8 @@ class ScratchPad(
         const val NOTES_ACTION = "com.theprobyte.notes.FROM_PANE"
         const val EXTRA_INK = "com.theprobyte.notes.extra.INK"
         private const val COLOURS = 8
+        /** How far around your finger the eraser reaches, in dp. */
+        private const val RUB = 14f
         /** The pen's thicknesses, in dp. */
         private val SIZES = floatArrayOf(1.8f, 3.2f, 6f, 11f)
         /** Smoked glass: a little less color and light than what's behind (the calendar's). */

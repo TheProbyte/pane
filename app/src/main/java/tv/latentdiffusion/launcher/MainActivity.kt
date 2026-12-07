@@ -313,21 +313,15 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             override fun setTurn(p: HomeWidgets.Piece, v: Int) { noteEdit(); arc.setPieceTurn(p, v); offerEditUndo("Turned") }
         })
         root.addView(widgetBar, FrameLayout.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM))
-        undoPill.above = { widgetBar.coverBottom() }
+        undoPill.above = { if (::scratch.isInitialized && scratch.isOpen) scratch.coverBottom() else widgetBar.coverBottom() }
         // The bar hops and changes height; the undo pill keeps just above it.
         widgetBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (undoPill.visibility == android.view.View.VISIBLE) undoPill.reposition() }
         iconMenu = IconMenu(this, store) { sheet.glassSource?.invoke() }
         root.addView(iconMenu, FrameLayout.LayoutParams(match, match))
         tour = Tour(this, store) { sheet.glassSource?.invoke() }
         root.addView(tour, FrameLayout.LayoutParams(match, match))
-        scratch = ScratchPad(this, store, { c -> drawHomeForGlass(c) }) { msg, inNotes ->
-            if (!::undoPill.isInitialized) Unit
-            else if (inNotes) undoPill.show(msg, Retro.RING[1], "OPEN", 4000L) {
-                // Straight to Notes, where the new note is at the top.
-                try {
-                    packageManager.getLaunchIntentForPackage(ScratchPad.NOTES)?.let { startActivity(it) }
-                } catch (e: Exception) { }
-            } else undoPill.show(msg, Retro.RING[1], "OK", 2500L) {}
+        scratch = ScratchPad(this, store, { c -> drawHomeForGlass(c) }) { msg, action, act ->
+            if (::undoPill.isInitialized) undoPill.show(msg, Retro.RING[1], action, if (act == null) 2500L else 5000L) { act?.invoke() }
         }
         root.addView(scratch, FrameLayout.LayoutParams(match, match))
         sheet.onAppMenu = { app, fromList -> openIconMenu(app, fromList) }
