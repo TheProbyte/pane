@@ -40,11 +40,11 @@ import kotlin.math.min
 
 class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
-    private lateinit var store: Store
-    private lateinit var repo: AppRepo
-    private lateinit var arc: ArcView
-    private lateinit var sheet: PickerSheet
-    private lateinit var setup: SetupView
+    internal lateinit var store: Store
+    internal lateinit var repo: AppRepo
+    internal lateinit var arc: ArcView
+    internal lateinit var sheet: PickerSheet
+    internal lateinit var setup: SetupView
     private lateinit var glanceImpl: Glance
     private lateinit var chimeImpl: ChimeLink
     private lateinit var scratch: ScratchPad
@@ -59,10 +59,10 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private var backdropSig = ""
     private var backdropGen = 0
     private val lookFile by lazy { File(filesDir, HomeBackdrop.LOOK_FILE) }
-    private lateinit var undoPill: UndoPill
+    internal lateinit var undoPill: UndoPill
     private lateinit var iconMenu: IconMenu
     private lateinit var tour: Tour
-    private lateinit var calendar: CalendarPage
+    internal lateinit var calendar: CalendarPage
     private lateinit var lookEditor: LookEditor
     private lateinit var widgetBar: WidgetBar
     private lateinit var widgetLayer: WidgetLayer
@@ -342,7 +342,11 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         // A Settings page slides aside with the back gesture; anything open over Settings still closes first.
         setup.covered = { widgetBar.isOpen || iconMenu.isOpen || lookEditor.isOpen || sheet.isOpen }
         setup.otherBack = { handleBack() }
+        DebugHooks.handle(this, intent)
     }
+
+    /** The backdrop setting changed from outside Settings (screenshots): read it again. */
+    internal fun reloadBackdrop() { loadBackdrop(); settingsChanged() }
 
     private fun handleBack() {
         when {
@@ -497,6 +501,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (DebugHooks.handle(this, intent)) return
         val now = android.os.SystemClock.uptimeMillis()
         if (!isResumedNow) homeIntentWhileAway = true
         // After you swipe home, Android sends its own "go home" a moment later, once its animation

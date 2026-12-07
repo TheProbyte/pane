@@ -1234,6 +1234,9 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         watchBack(true)
     }
 
+    /** Opens page [i] straight away (screenshots). */
+    internal fun debugPage(i: Int) = openPage(i, null)
+
     /** Back to the tiles. [swiped]: the page was already on its way out under your finger, so it keeps going. */
     private fun closePage(swiped: Boolean = false) {
         val p = current ?: return

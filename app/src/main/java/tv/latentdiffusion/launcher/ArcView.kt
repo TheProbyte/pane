@@ -252,6 +252,10 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     fun forgetPieces() { pieces.forget(); invalidate() }
 
     /** Closes the home menu (Bloom went to the background). */
+    /** Where the dot is. */
+    fun dotX() = ax
+    fun dotY() = ay
+
     fun closeHomeMenu() { if (homeMenu.isOpen) homeMenu.close() }
 
     /** Shows rain for a moment (rain on the glass then follows the real weather). */

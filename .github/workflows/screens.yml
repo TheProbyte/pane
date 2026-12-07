@@ -1,0 +1,93 @@
+name: Screens
+
+# Every push to a branch other than main builds the debug app and photographs Bloom's screens on an
+# emulator, so a change can be looked at before it's merged. Nothing is signed with a private key and
+# nothing is published here: releases come only from build.yml, on main. No secrets, and only GitHub's
+# own actions, pinned to exact commits.
+on:
+  push:
+    branches-ignore: [main]
+
+permissions: {}
+
+jobs:
+  screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Let the emulator use the processor's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start an emulator (Pixel 6 shape, Android 14), booting in the background
+        run: |
+          ls -l /dev/kvm || true
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "system-images;android-34;default;x86_64" > /dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n ci -k "system-images;android-34;default;x86_64" -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" -accel-check || true
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim -no-metrics -gpu swiftshader_indirect \
+            -no-snapshot -camera-back none -camera-front none > emulator.log 2>&1 &
+
+      # The same fonts build.yml fetches (from google/fonts), so the pictures show the real letters.
+      # A font that can't be fetched only means a plainer picture, so it never stops this job.
+      - name: Fetch fonts
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          base=https://raw.githubusercontent.com/google/fonts/main/ofl
+          get() { curl -fsSL --retry 3 "$base/$1" -o "app/src/main/assets/fonts/$2" || { echo "::warning::could not fetch $2"; rm -f "app/src/main/assets/fonts/$2"; }; }
+          get "fraunces/Fraunces%5BSOFT%2CWONK%2Copsz%2Cwght%5D.ttf" Fraunces.ttf
+          get "outfit/Outfit%5Bwght%5D.ttf" Outfit.ttf
+          get "righteous/Righteous-Regular.ttf" Righteous.ttf
+          get "spacegrotesk/SpaceGrotesk%5Bwght%5D.ttf" SpaceGrotesk.ttf
+          get "spacemono/SpaceMono-Regular.ttf" SpaceMono.ttf
+          ls -la app/src/main/assets/fonts
+
+      - name: Build the debug app (while the emulator boots)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          chmod +x gradlew
+          ./gradlew --no-daemon compileReleaseKotlin assembleDebug || { sleep 30; ./gradlew --no-daemon compileReleaseKotlin assembleDebug; }
+          cp app/build/outputs/apk/debug/app-debug.apk app-debug.apk
+
+      - name: Wait for the emulator
+        run: |
+          ok=0
+          for i in $(seq 1 90); do
+            if [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then ok=1; break; fi
+            if ! pgrep -f "qemu-system" > /dev/null && [ $i -gt 6 ]; then echo "The emulator stopped."; break; fi
+            sleep 5
+          done
+          tail -40 emulator.log
+          [ "$ok" = "1" ] || { echo "::error::The emulator didn't finish starting."; exit 1; }
+          sleep 8
+
+      - name: Photograph the screens
+        run: bash .github/screens.sh app-debug.apk screens
+
+      - name: Keep the emulator's own log with the screenshots
+        if: always()
+        run: mkdir -p screens && tail -200 emulator.log > screens/emulator.txt || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: screens
+          path: screens/
+          retention-days: 14
