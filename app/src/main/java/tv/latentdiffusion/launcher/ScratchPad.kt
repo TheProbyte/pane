@@ -8,12 +8,19 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowInsets
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -23,9 +30,10 @@ import kotlin.math.sqrt
 /**
  * Swipe left on the home screen and a blank pane of frosted glass follows your finger in from the right: the
  * calendar's own glass, edge and spring, from the other side. Draw on it with a finger (two fingers tapped: take
- * back the last line; two fingers swiped right: put it away). The small back button low on the right, Back, or
- * two fingers put it away, and if you drew anything it goes into Notes as a note with your drawing, and the page
- * is blank again. Without Notes it keeps your drawing here for next time.
+ * back the last line; two fingers swiped right: put it away). Low on the right, three small round buttons: the
+ * pen's options (colour and thickness, in a card that rises over them), Aa (type words in the middle of the
+ * page instead) and back. Back, the back button, or two fingers put it away, and what you drew and typed goes
+ * into Notes as a new note, and the page is blank again. Without Notes it keeps it here for next time.
  */
 @SuppressLint("ViewConstructor")
 class ScratchPad(
@@ -33,9 +41,9 @@ class ScratchPad(
     private val store: Store,
     /** The home screen as it looks now, in screen coordinates (blurred into the glass). */
     private val drawHome: (Canvas) -> Unit,
-    /** "Saved to Notes" and the like, on the home screen's pill. */
-    private val say: (String) -> Unit,
-) : View(ctx) {
+    /** "Saved to Notes" and the like, on the home screen's pill; true when Notes has it (the pill offers Open). */
+    private val say: (String, Boolean) -> Unit,
+) : FrameLayout(ctx) {
 
     private val d = resources.displayMetrics.density
 
@@ -51,51 +59,70 @@ class ScratchPad(
     private val clearW = 34f * d
     private val fullW get() = (paneW + shadowW).toFloat()
 
-    /** Each line as x, y pairs in pixels across the pane. */
-    private val strokes = ArrayList<FloatArray>()
+    /** One line drawn: its colour, its width in pixels, and its points as x, y pairs across the pane. */
+    private class Line(val color: Int, val w: Float, val p: FloatArray)
+
+    private val strokes = ArrayList<Line>()
     private var live: ArrayList<Float>? = null
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Retro.INK
-        strokeWidth = 3.2f * d
     }
     private val path = Path()
     private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
-    /** The small round back button, low on the right. */
-    private val backR = RectF()
+    /** The pen as the options card set it. */
+    private val penColor get() = colors()[store.scratchColor.coerceIn(0, COLOURS - 1)]
+    private val penWidth get() = SIZES[store.scratchSize.coerceIn(0, SIZES.size - 1)] * d
+
+    /** Cream, the rings' colours (they follow the wallpaper), then a blue and a pink. */
+    private fun colors() = intArrayOf(
+        Retro.INK, Retro.RING[0], Retro.RING[1], Retro.RING[2], Retro.RING[3], Retro.RING[4],
+        Color.parseColor("#5FA8D3"), Color.parseColor("#C98BB0"),
+    )
+
+    /** Words typed in the middle of the page (Aa). */
+    private val words = EditText(ctx)
+    private var typing = false
+
+    /** The keyboard's height and the gesture bar's, so the buttons and the words stay above them. */
+    private var imeH = 0
+    private var navH = 0
+
+    // ---------------------------------------------------------------- buttons and the options card (drawn)
+
+    private val btn = Array(3) { RectF() } // 0 back, 1 Aa, 2 options
     private val btnFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val btnLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val chevron = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val glyphText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chevPath = Path()
-    private var bottomInset = 0
-    private var backDown = false
-    private var backPress = 0f
+    /** Which button the finger is on (-1 none), and whether it's still over it. */
+    private var pressed = -1
+    private var pressIn = false
 
-    init {
-        visibility = INVISIBLE
-        translationX = paneW.toFloat()
-        setOnApplyWindowInsetsListener { _, insets ->
-            bottomInset = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
-            insets
-        }
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Wider than the screen: the shadow sits just past the pane's left edge (off screen once it's open).
-        super.onMeasure(MeasureSpec.makeMeasureSpec(fullW.toInt(), MeasureSpec.EXACTLY), heightMeasureSpec)
-    }
+    /** The options card: 0 tucked away … 1 risen over the buttons. */
+    private val optP = Spring(0f, 420f, 0.8f)
+    private var optOpen = false
+    private val card = RectF()
+    private val cardFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val swatchAt = FloatArray(COLOURS)
+    private val sizeAt = FloatArray(SIZES.size)
+    private var rowColours = 0f
+    private var rowSizes = 0f
+    private var lastFrame = 0L
 
     // ---------------------------------------------------------------- sliding in and out
 
     /** The pane follows a spring, so it keeps the speed you let go at and settles without a jolt. */
-    private val slide = Spring(230f, 0.9f, 0.4f) { x -> setPane(x) }.apply { minX = -shadowW.toFloat() }
+    private val slide = PaneSpring(230f, 0.9f, 0.4f) { x -> setPane(x) }.apply { minX = -shadowW.toFloat() }
     /** How far the pane moves per finger movement, so it's fully in by the time your finger reaches the edge. */
     private var dragGain = 1f
 
@@ -104,6 +131,11 @@ class ScratchPad(
 
     /** How far in the pane is, 0 (hidden off the right) to 1 (covering the screen). */
     private val progress get() = ((hiddenX - translationX) / fullW).coerceIn(0f, 1f)
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Wider than the screen: the shadow sits just past the pane's left edge (off screen once it's open).
+        super.onMeasure(MeasureSpec.makeMeasureSpec(fullW.toInt(), MeasureSpec.EXACTLY), heightMeasureSpec)
+    }
 
     private fun setPane(x: Float) {
         translationX = x
@@ -144,30 +176,36 @@ class ScratchPad(
     private fun slideOut(v: Float = 0f) {
         isOpen = false
         live = null
+        stopTyping()
+        showOptions(false)
         slide.start(translationX, max(v, 0f), hiddenX) { if (!isOpen) visibility = INVISIBLE }
     }
 
     fun hide() = close()
 
-    /** Back, the back button, or two fingers swiped right: what you drew goes into Notes, the page clears. */
+    /** Back, the back button, or two fingers swiped right: what you drew and typed goes into Notes, the page clears. */
     fun close(v: Float = 0f) {
         if (!isOpen) return
         live = null
-        if (strokes.isNotEmpty()) {
-            if (notesThere && sendToNotes()) {
+        stopTyping()
+        val text = words.text.toString().trim()
+        if (strokes.isNotEmpty() || text.isNotEmpty()) {
+            if (notesThere && sendToNotes(text)) {
                 strokes.clear()
+                words.setText("")
+                words.visibility = GONE
                 store.scratch = ""
-                say("Saved to Notes")
+                say("Saved to Notes", true)
             } else {
-                store.scratch = inkJson()
-                if (!notesThere) say("Kept here (Notes isn't installed)")
+                store.scratch = keptJson()
+                if (!notesThere) say("Kept here (Notes isn't installed)", false)
             }
         } else store.scratch = ""
         slideOut(v)
     }
 
     /** A small spring (stiffness in 1/s², damping ratio), stepped each frame; never overshoots past fully in. */
-    private inner class Spring(
+    private inner class PaneSpring(
         val k: Float,
         val zeta: Float,
         val eps: Float,
@@ -330,51 +368,145 @@ class ScratchPad(
 
         c.save()
         c.translate(x0, 0f)
-        for (s in strokes) drawLine(c, s, s.size)
-        live?.let { l -> drawLine(c, FloatArray(l.size) { l[it] }, l.size) }
-        if (strokes.isEmpty() && live == null) {
+        for (s in strokes) drawLine(c, s.p, s.p.size, s.color, s.w)
+        live?.let { l -> drawLine(c, FloatArray(l.size) { l[it] }, l.size, penColor, penWidth) }
+        if (strokes.isEmpty() && live == null && !typing && words.text.isNullOrEmpty()) {
             // A quiet word in the middle until you start.
+            val mid = (h - imeH) * 0.45f
             hint.typeface = Fonts.display
             hint.textSize = 30f * d
             hint.color = Retro.withAlpha(Retro.INK, 0.28f)
-            c.drawText("Draw anything", w / 2f, h * 0.45f, hint)
+            c.drawText("Draw anything", w / 2f, mid, hint)
             hint.typeface = Fonts.body
             hint.textSize = 14f * d
             hint.color = Retro.withAlpha(Retro.INK, 0.22f)
-            c.drawText(if (notesThere) "Back keeps it in Notes" else "Back puts it away", w / 2f, h * 0.45f + 30f * d, hint)
+            c.drawText(if (notesThere) "Back keeps it in Notes" else "Back puts it away", w / 2f, mid + 30f * d, hint)
         }
-        drawBack(c, w, h)
         c.restore()
     }
 
-    /** The back button: a small round of lighter glass with a chevron, low on the right by your thumb. */
-    private fun drawBack(c: Canvas, w: Float, h: Float) {
+    override fun dispatchDraw(c: Canvas) {
+        super.dispatchDraw(c) // the words
+        val now = System.nanoTime()
+        val dt = if (lastFrame == 0L) 1f / 60f else ((now - lastFrame) / 1e9f).coerceIn(0f, 1f / 24f)
+        lastFrame = now
+        val moving = optP.step(dt * Motion.speed, now / 1_000_000L)
+        c.save()
+        c.translate(px0, 0f)
+        drawButtons(c, paneW.toFloat(), height.toFloat())
+        drawOptions(c, paneW.toFloat())
+        c.restore()
+        if (moving) postInvalidateOnAnimation() else lastFrame = 0L
+    }
+
+    /** Three small rounds of lighter glass, low on the right by your thumb: options, Aa, back. */
+    private fun drawButtons(c: Canvas, w: Float, h: Float) {
         val size = 46f * d
-        val right = w - 20f * d
-        val bottom = h - bottomInset - 18f * d
-        backR.set(right - size, bottom - size, right, bottom)
-        val s = 1f - 0.08f * backPress
-        val cx = backR.centerX()
-        val cy = backR.centerY()
-        val rad = size / 2f * s
-        btnFill.color = Retro.withAlpha(Color.WHITE, 0.08f + 0.08f * backPress)
-        c.drawCircle(cx, cy, rad, btnFill)
-        btnLine.strokeWidth = max(1f, 0.8f * d)
-        btnLine.color = Retro.withAlpha(Color.WHITE, 0.2f)
-        c.drawCircle(cx, cy, rad, btnLine)
-        chevron.strokeWidth = 2.2f * d
-        chevron.color = Retro.withAlpha(Retro.INK, 0.85f)
-        val a = 6f * d * s
-        chevPath.reset()
-        chevPath.moveTo(cx + a * 0.45f, cy - a)
-        chevPath.lineTo(cx - a * 0.55f, cy)
-        chevPath.lineTo(cx + a * 0.45f, cy + a)
-        c.drawPath(chevPath, chevron)
+        val gap = 10f * d
+        val bottom = h - max(imeH, navH) - 18f * d
+        var right = w - 20f * d
+        for (i in 0 until 3) {
+            btn[i].set(right - size, bottom - size, right, bottom)
+            right -= size + gap
+        }
+        for (i in 0 until 3) {
+            val r = btn[i]
+            val on = (i == 1 && typing) || (i == 2 && optOpen)
+            val press = if (pressed == i && pressIn) 1f else 0f
+            val s = 1f - 0.08f * press
+            val cx = r.centerX()
+            val cy = r.centerY()
+            val rad = size / 2f * s
+            btnFill.color = Retro.withAlpha(Color.WHITE, 0.08f + 0.08f * press + (if (on) 0.1f else 0f))
+            c.drawCircle(cx, cy, rad, btnFill)
+            btnLine.strokeWidth = max(1f, 0.8f * d)
+            btnLine.color = Retro.withAlpha(if (on) Retro.INK else Color.WHITE, if (on) 0.5f else 0.2f)
+            c.drawCircle(cx, cy, rad, btnLine)
+            when (i) {
+                0 -> {
+                    glyph.strokeWidth = 2.2f * d
+                    glyph.color = Retro.withAlpha(Retro.INK, 0.85f)
+                    val a = 6f * d * s
+                    chevPath.reset()
+                    chevPath.moveTo(cx + a * 0.45f, cy - a)
+                    chevPath.lineTo(cx - a * 0.55f, cy)
+                    chevPath.lineTo(cx + a * 0.45f, cy + a)
+                    c.drawPath(chevPath, glyph)
+                }
+                1 -> {
+                    glyphText.typeface = Fonts.display
+                    glyphText.textSize = 17f * d * s
+                    glyphText.color = Retro.withAlpha(Retro.INK, 0.9f)
+                    c.drawText("Aa", cx, cy + glyphText.textSize * 0.35f, glyphText)
+                }
+                else -> {
+                    // The pen as it is: its colour, as thick as it draws (within reason).
+                    dot.color = penColor
+                    c.drawCircle(cx, cy, (penWidth / 2f).coerceIn(3f * d, 7f * d) * s, dot)
+                }
+            }
+        }
+    }
+
+    /** The pen's colours and thicknesses, in a card that rises over the buttons. */
+    private fun drawOptions(c: Canvas, w: Float) {
+        val p = optP.value
+        if (p <= 0.01f) return
+        val a = p.coerceIn(0f, 1f)
+        val ch = 128f * d
+        val bottom = btn[0].top - 12f * d + (1f - p) * 24f * d
+        card.set(16f * d, bottom - ch, w - 16f * d, bottom)
+        val r = 26f * d
+        cardFill.color = Retro.withAlpha(Retro.SHEET, 0.78f * a)
+        c.drawRoundRect(card, r, r, cardFill)
+        cardRim.strokeWidth = max(1f, 0.8f * d)
+        cardRim.color = Retro.withAlpha(Color.WHITE, 0.14f * a)
+        c.drawRoundRect(card, r, r, cardRim)
+
+        val inner = card.width() - 40f * d
+        // Colours along the top row.
+        rowColours = card.top + 38f * d
+        val cols = colors()
+        val chosen = store.scratchColor.coerceIn(0, COLOURS - 1)
+        for (i in 0 until COLOURS) {
+            val x = card.left + 20f * d + inner * (i + 0.5f) / COLOURS
+            swatchAt[i] = x
+            dot.color = Retro.withAlpha(cols[i], a)
+            c.drawCircle(x, rowColours, 13f * d, dot)
+            if (i == chosen) {
+                btnLine.strokeWidth = 2f * d
+                btnLine.color = Retro.withAlpha(Retro.INK, 0.9f * a)
+                c.drawCircle(x, rowColours, 18f * d, btnLine)
+            }
+        }
+        // Thicknesses along the bottom row, each a dot as wide as it draws, in the pen's colour.
+        rowSizes = card.bottom - 38f * d
+        val size = store.scratchSize.coerceIn(0, SIZES.size - 1)
+        for (i in SIZES.indices) {
+            val x = card.left + 20f * d + inner * (i + 0.5f) / SIZES.size
+            sizeAt[i] = x
+            if (i == size) {
+                btnFill.color = Retro.withAlpha(Color.WHITE, 0.12f * a)
+                c.drawCircle(x, rowSizes, 19f * d, btnFill)
+            }
+            dot.color = Retro.withAlpha(penColor, a)
+            c.drawCircle(x, rowSizes, max(1.5f * d, SIZES[i] * d / 2f), dot)
+        }
+    }
+
+    private fun showOptions(on: Boolean) {
+        if (optOpen == on) return
+        optOpen = on
+        optP.to(if (on) 1f else 0f)
+        lastFrame = 0L
+        invalidate()
     }
 
     /** A smooth line through the points (midpoints joined by curves). */
-    private fun drawLine(c: Canvas, p: FloatArray, n: Int) {
+    private fun drawLine(c: Canvas, p: FloatArray, n: Int, color: Int, width: Float) {
         if (n < 4) return
+        ink.color = color
+        ink.strokeWidth = width
         path.reset()
         path.moveTo(p[0], p[1])
         var i = 2
@@ -388,11 +520,44 @@ class ScratchPad(
         c.drawPath(path, ink)
     }
 
-    // ---------------------------------------------------------------- touch: draw, two fingers to undo or put away
+    // ---------------------------------------------------------------- words (Aa)
+
+    private fun startTyping() {
+        showOptions(false)
+        typing = true
+        words.visibility = VISIBLE
+        words.isFocusableInTouchMode = true
+        words.requestFocus()
+        words.setSelection(words.text.length)
+        context.getSystemService(InputMethodManager::class.java)?.showSoftInput(words, 0)
+        invalidate()
+    }
+
+    private fun stopTyping() {
+        if (!typing) return
+        typing = false
+        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(words.windowToken, 0)
+        words.clearFocus()
+        words.isFocusableInTouchMode = false
+        if (words.text.isNullOrEmpty()) words.visibility = GONE
+        invalidate()
+    }
+
+    private val hitR = Rect()
+    private fun onWords(e: MotionEvent): Boolean {
+        if (words.visibility != VISIBLE) return false
+        words.getHitRect(hitR)
+        hitR.inset((-12f * d).toInt(), (-12f * d).toInt())
+        return hitR.contains(e.x.toInt(), e.y.toInt())
+    }
+
+    // ---------------------------------------------------------------- touch: draw, buttons, two fingers to undo or put away
 
     private var twoFingers = false
     /** Two fingers moving right: the pane follows them out. */
     private var closing = false
+    /** This touch only ended typing or tucked the options away: it draws nothing. */
+    private var spent = false
     private var twoX0 = 0f
     private var paneAt = 0f
     private var lastX = 0f
@@ -405,6 +570,37 @@ class ScratchPad(
         return s / max(1, e.pointerCount)
     }
 
+    private fun buttonAt(x: Float, y: Float, slop: Float): Int {
+        for (i in 0 until 3) {
+            val r = btn[i]
+            if (x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop) return i
+        }
+        return -1
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        // While typing, a touch on the words is theirs (the cursor, selecting); everything else is the pad's.
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) return !(typing && onWords(e))
+        return false
+    }
+
+    private fun tapOptions(x: Float, y: Float): Boolean {
+        if (!optOpen || !card.contains(x, y)) return false
+        if (abs(y - rowColours) < 24f * d) {
+            val i = swatchAt.indices.minByOrNull { abs(swatchAt[it] - x) } ?: return true
+            if (store.scratchColor != i) { store.scratchColor = i; tick() }
+        } else if (abs(y - rowSizes) < 24f * d) {
+            val i = sizeAt.indices.minByOrNull { abs(sizeAt[it] - x) } ?: return true
+            if (store.scratchSize != i) { store.scratchSize = i; tick() }
+        }
+        invalidate()
+        return true
+    }
+
+    private fun tick() {
+        if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!isOpen) return true
@@ -414,11 +610,22 @@ class ScratchPad(
                 slide.stop()
                 twoFingers = false
                 closing = false
-                val hit = 8f * d
-                if (x >= backR.left - hit && x <= backR.right + hit && e.y >= backR.top - hit && e.y <= backR.bottom + hit) {
-                    backDown = true
-                    backPress = 1f
+                spent = false
+                pressed = buttonAt(x, e.y, 8f * d)
+                if (pressed >= 0) {
+                    pressIn = true
                     invalidate()
+                    return true
+                }
+                if (optOpen) {
+                    // In the card: pick. Anywhere else: tuck it away (no line).
+                    if (!tapOptions(x, e.y)) showOptions(false)
+                    spent = true
+                    return true
+                }
+                if (typing) {
+                    stopTyping()
+                    spent = true
                     return true
                 }
                 live = arrayListOf(x, e.y)
@@ -426,7 +633,7 @@ class ScratchPad(
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 // A second finger: this wasn't a line. Tapped: take back the last one; swiped right: put it away.
-                if (backDown) return true
+                if (pressed >= 0 || spent) return true
                 live = null
                 twoFingers = true
                 twoX0 = meanX(e)
@@ -435,12 +642,12 @@ class ScratchPad(
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
-                if (backDown) {
-                    val inside = x >= backR.left - 16f * d && x <= backR.right + 16f * d && e.y >= backR.top - 16f * d && e.y <= backR.bottom + 16f * d
-                    val p = if (inside) 1f else 0f
-                    if (p != backPress) { backPress = p; invalidate() }
+                if (pressed >= 0) {
+                    val inside = buttonAt(x, e.y, 16f * d) == pressed
+                    if (inside != pressIn) { pressIn = inside; invalidate() }
                     return true
                 }
+                if (spent) return true
                 if (twoFingers) {
                     val mx = meanX(e)
                     if (e.eventTime > lastT) vx = (mx - lastX) / ((e.eventTime - lastT) / 1000f) * 0.6f + vx * 0.4f
@@ -456,17 +663,19 @@ class ScratchPad(
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
-                if (backDown) {
-                    backDown = false
-                    val go = backPress > 0.5f
-                    backPress = 0f
+                if (pressed >= 0) {
+                    val which = if (pressIn) pressed else -1
+                    pressed = -1
+                    pressIn = false
                     invalidate()
-                    if (go) {
-                        if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        close()
+                    when (which) {
+                        0 -> { tick(); close() }
+                        1 -> { tick(); if (typing) stopTyping() else startTyping() }
+                        2 -> { tick(); stopTyping(); showOptions(!optOpen) }
                     }
                     return true
                 }
+                if (spent) { spent = false; return true }
                 if (closing) {
                     closing = false
                     twoFingers = false
@@ -476,12 +685,19 @@ class ScratchPad(
                 if (twoFingers) {
                     if (strokes.isNotEmpty()) {
                         strokes.removeAt(strokes.size - 1)
-                        if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        tick()
                     }
                 } else live?.let { l ->
+                    val still = l.size <= 6 && abs(l[l.size - 2] - l[0]) < 6f * d && abs(l[l.size - 1] - l[1]) < 6f * d
+                    if (still && onWords(e)) {
+                        // A tap on the words: back to typing them.
+                        live = null
+                        startTyping()
+                        return true
+                    }
                     // A tap is a dot.
                     if (l.size == 2) { l.add(l[0] + 0.5f); l.add(l[1] + 0.5f) }
-                    strokes.add(l.toFloatArray())
+                    strokes.add(Line(penColor, penWidth, l.toFloatArray()))
                 }
                 live = null
                 twoFingers = false
@@ -490,8 +706,9 @@ class ScratchPad(
             MotionEvent.ACTION_CANCEL -> {
                 live = null
                 twoFingers = false
-                backDown = false
-                backPress = 0f
+                pressed = -1
+                pressIn = false
+                spent = false
                 if (closing) { closing = false; open() }
                 invalidate()
             }
@@ -508,36 +725,49 @@ class ScratchPad(
     }
 
     /** Every length as a part of the page's width, the way Notes keeps drawings. */
-    private fun inkJson(): String {
+    private fun inkJson(): JSONObject {
         val w = max(1f, paneW.toFloat())
         val k = JSONArray()
         for (s in strokes) {
             val p = JSONArray()
-            for (v in s) p.put(Math.round(v / w * 10000f) / 10000.0)
-            k.put(JSONObject().put("c", Retro.INK).put("w", Math.round(ink.strokeWidth / w * 10000f) / 10000.0).put("p", p))
+            for (v in s.p) p.put(Math.round(v / w * 10000f) / 10000.0)
+            k.put(JSONObject().put("c", s.color).put("w", Math.round(s.w / w * 10000f) / 10000.0).put("p", p))
         }
-        val h = if (height > 0) height else resources.displayMetrics.heightPixels
-        return JSONObject().put("tall", Math.round(h / w * 1000f) / 1000.0).put("k", k).toString()
+        val h = max(height, HomeBackdrop.screenSize(context).second)
+        return JSONObject().put("tall", Math.round(h / w * 1000f) / 1000.0).put("k", k)
     }
 
-    /** Brings back a drawing kept from before (Notes wasn't there to take it). */
+    /** What's kept here when Notes can't take it: the drawing, and the words with it. */
+    private fun keptJson(): String = inkJson().put("text", words.text.toString()).toString()
+
+    /** Brings back a drawing (and words) kept from before. */
     private fun restore() {
         strokes.clear()
         val j = store.scratch
         if (!j.startsWith("{")) return
         try {
             val w = paneW.toFloat()
-            val a = JSONObject(j).getJSONArray("k")
+            val o = JSONObject(j)
+            val a = o.getJSONArray("k")
             for (i in 0 until a.length()) {
-                val p = a.getJSONObject(i).getJSONArray("p")
-                strokes.add(FloatArray(p.length()) { (p.getDouble(it) * w).toFloat() })
+                val s = a.getJSONObject(i)
+                val p = s.getJSONArray("p")
+                strokes.add(Line(
+                    s.optInt("c", Retro.INK),
+                    (s.optDouble("w", 0.0) * w).toFloat().takeIf { it > 0f } ?: (SIZES[1] * d),
+                    FloatArray(p.length()) { (p.getDouble(it) * w).toFloat() },
+                ))
             }
+            val t = o.optString("text", "")
+            if (t.isNotEmpty() && words.text.isNullOrEmpty()) { words.setText(t); words.visibility = VISIBLE }
         } catch (e: Exception) { }
     }
 
-    /** Hands the drawing to Notes quietly; Notes checks it really came from Pane. */
-    private fun sendToNotes(): Boolean = try {
-        val i = Intent(NOTES_ACTION).setPackage(NOTES).putExtra(EXTRA_INK, inkJson())
+    /** Hands the drawing and words to Notes quietly; Notes checks it really came from Pane. */
+    private fun sendToNotes(text: String): Boolean = try {
+        val i = Intent(NOTES_ACTION).setPackage(NOTES)
+        if (strokes.isNotEmpty()) i.putExtra(EXTRA_INK, inkJson().toString())
+        if (text.isNotEmpty()) i.putExtra(Intent.EXTRA_TEXT, text)
         if (Build.VERSION.SDK_INT >= 34) {
             val opts = BroadcastOptions.makeBasic().apply { setShareIdentityEnabled(true) }
             context.sendBroadcast(i, null, opts.toBundle())
@@ -551,10 +781,58 @@ class ScratchPad(
         if (!isOpen && visibility != VISIBLE) translationX = hiddenX
     }
 
+    init {
+        visibility = INVISIBLE
+        translationX = paneW.toFloat()
+        setWillNotDraw(false)
+        clipChildren = false
+
+        words.background = null
+        words.typeface = Fonts.display
+        words.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+        words.setTextColor(Retro.INK)
+        words.setHintTextColor(Retro.withAlpha(Retro.INK, 0.28f))
+        words.hint = "Type anything"
+        words.gravity = Gravity.CENTER
+        words.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        words.isSingleLine = false
+        words.maxLines = 8
+        words.highlightColor = Retro.withAlpha(Retro.RING[1], 0.35f)
+        words.textCursorDrawable = GradientDrawable().apply {
+            setColor(Retro.INK)
+            setSize((2f * d).toInt().coerceAtLeast(2), (30f * d).toInt())
+        }
+        words.isFocusableInTouchMode = false
+        words.visibility = GONE
+        words.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = invalidate() // the hint goes once there's a word
+        })
+        addView(words, LayoutParams(paneW - (48f * d).toInt(), LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL).apply {
+            leftMargin = shadowW + (24f * d).toInt()
+        })
+
+        setOnApplyWindowInsetsListener { _, insets ->
+            val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
+            navH = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+            if (ime != imeH) {
+                imeH = ime
+                // The words stay in the middle of what's left above the keyboard.
+                words.animate().translationY(-ime / 2f).setStartDelay(0L).setDuration(Motion.ms(200L)).start()
+            }
+            invalidate()
+            insets
+        }
+    }
+
     companion object {
         const val NOTES = "com.theprobyte.notes"
         const val NOTES_ACTION = "com.theprobyte.notes.FROM_PANE"
         const val EXTRA_INK = "com.theprobyte.notes.extra.INK"
+        private const val COLOURS = 8
+        /** The pen's thicknesses, in dp. */
+        private val SIZES = floatArrayOf(1.8f, 3.2f, 6f, 11f)
         /** Smoked glass: a little less color and light than what's behind (the calendar's). */
         private val GLASS_TINT = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
             setSaturation(0.8f)

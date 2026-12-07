@@ -242,7 +242,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         root.addView(calendar, FrameLayout.LayoutParams(match, match))
         root.addView(setup, FrameLayout.LayoutParams(match, match))
         root.addView(sheet, FrameLayout.LayoutParams(match, match))
-        undoPill = UndoPill(this) { store.haptics != 0 }
+        undoPill = UndoPill(this, { store.haptics != 0 }) { sheet.glassSource?.invoke() }
         root.addView(undoPill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL))
         sheet.undoable = { message, change -> withUndo(message, change) }
@@ -320,8 +320,14 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         root.addView(iconMenu, FrameLayout.LayoutParams(match, match))
         tour = Tour(this, store) { sheet.glassSource?.invoke() }
         root.addView(tour, FrameLayout.LayoutParams(match, match))
-        scratch = ScratchPad(this, store, { c -> drawHomeForGlass(c) }) { msg ->
-            if (::undoPill.isInitialized) undoPill.show(msg, Retro.RING[1], "OK", 2500L) {}
+        scratch = ScratchPad(this, store, { c -> drawHomeForGlass(c) }) { msg, inNotes ->
+            if (!::undoPill.isInitialized) Unit
+            else if (inNotes) undoPill.show(msg, Retro.RING[1], "OPEN", 4000L) {
+                // Straight to Notes, where the new note is at the top.
+                try {
+                    packageManager.getLaunchIntentForPackage(ScratchPad.NOTES)?.let { startActivity(it) }
+                } catch (e: Exception) { }
+            } else undoPill.show(msg, Retro.RING[1], "OK", 2500L) {}
         }
         root.addView(scratch, FrameLayout.LayoutParams(match, match))
         sheet.onAppMenu = { app, fromList -> openIconMenu(app, fromList) }

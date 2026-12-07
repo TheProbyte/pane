@@ -272,6 +272,14 @@ class Store(ctx: Context) {
     var filmStock: Boolean
         get() = bool("film_stock", true)
         set(v) = setBool("film_stock", v)
+    /** The scratchpad's pen: which colour (0 cream, then the rings' colours, blue, pink) and how thick (0 fine … 3 bold). */
+    var scratchColor: Int
+        get() = int("scratch_color", 0)
+        set(v) = setInt("scratch_color", v)
+    var scratchSize: Int
+        get() = int("scratch_size", 1)
+        set(v) = setInt("scratch_size", v)
+
     /** Swipe left on the home screen for the scratchpad. */
     var scratchOn: Boolean
         get() = bool("scratch_on", true)
