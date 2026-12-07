@@ -1099,6 +1099,9 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         }
     }
 
+    /** Screenshots only. */
+    internal fun debugCloseLook() { if (lookEditor.isOpen) lookEditor.hide() }
+
     override fun openLookEditor() {
         setup.hide()
         arc.previewLook = true

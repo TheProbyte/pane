@@ -69,6 +69,8 @@ object DebugHooks {
 
     private fun closeAll(a: MainActivity) {
         a.undoPill.dismiss()
+        a.debugCloseLook()
+        a.arc.closeHomeMenu()
         if (a.calendar.isOpen) a.calendar.closeNow()
         if (a.sheet.isOpen) a.sheet.hide()
         if (a.setup.isShowing) a.setup.hide()

@@ -103,7 +103,8 @@ class Sunburst(private val d: Float) {
         val k = minute * 31 + ringKey + (pinned * 7f).toLong() + vw * 13L + vh * 17L
         if (k != key) { key = k; w = vw; h = vh; record(lat, lon, c.isHardwareAccelerated) }
 
-        val want = Motion.on && (held || now < turnUntil)
+        // (Not on an emulator with no graphics card: redrawing home every frame stops it.)
+        val want = Motion.on && !HomeBackdrop.soft && (held || now < turnUntil)
         turn.to(if (want) 1f else 0f)
         val dt = if (last == 0L) 1f / 60f else ((now - last) / 1000f).coerceIn(0f, 0.05f)
         val easing = turn.step(dt, now)
@@ -199,7 +200,7 @@ class Sunburst(private val d: Float) {
         for (i in bands.indices) {
             val r = core * (1f - i * 0.21f)
             // Pale at noon, deeper toward the horizon.
-            val a = (0.10f + 0.045f * i + 0.07f * edge) * fade
+            val a = (0.07f + 0.032f * i + 0.05f * edge) * fade
             paint.color = Retro.withAlpha(Retro.blend(bands[i], tone, 0.35f * up), a)
             c.drawCircle(sx, sy, r, paint)
         }
@@ -213,7 +214,7 @@ class Sunburst(private val d: Float) {
         m.postTranslate(sx, sy)
         c.save()
         c.concat(m)
-        glow.shader = RadialGradient(0f, 0f, 1f, intArrayOf(Retro.withAlpha(tone, lerp(0.13f, 0.075f, up) * fade), Retro.withAlpha(tone, 0.04f * fade), Color.TRANSPARENT),
+        glow.shader = RadialGradient(0f, 0f, 1f, intArrayOf(Retro.withAlpha(tone, lerp(0.10f, 0.06f, up) * fade), Retro.withAlpha(tone, 0.03f * fade), Color.TRANSPARENT),
             floatArrayOf(0.2f, 0.62f, 1f), Shader.TileMode.CLAMP)
         c.drawPath(wedges, glow)
         c.restore()
