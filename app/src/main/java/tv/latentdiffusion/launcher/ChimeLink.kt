@@ -68,7 +68,7 @@ class ChimeLink(private val ctx: Context, private val onChange: () -> Unit) {
     fun startTimer(seconds: Int, label: String = ""): Boolean = installed && call("start", seconds.toString(), Bundle().apply { putString("label", label) })
     /**
      * Opens Chime straight to its weather, which asks for the weather again as it opens. False if Chime isn't there
-     * (or is too old to know it), so the caller can open Chime plainly. [noAnimation]: Pane's own opening covered it.
+     * (or is too old to know it), so the caller can open Chime plainly. [noAnimation]: as Pane opens apps, its own opening already played.
      */
     fun openWeather(noAnimation: Boolean): Boolean = installed && try {
         var flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK

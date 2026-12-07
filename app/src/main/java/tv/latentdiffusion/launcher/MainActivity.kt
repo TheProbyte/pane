@@ -1456,7 +1456,10 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         )
     }
 
-    override fun openApp(app: AppEntry, bounds: Rect) {
+    override fun openApp(app: AppEntry, bounds: Rect) = open(app, bounds, weather = false)
+
+    /** [weather]: Chime as the weather app opens straight to its weather, which asks again as it opens. */
+    private fun open(app: AppEntry, bounds: Rect, weather: Boolean) {
         val now = android.os.SystemClock.uptimeMillis()
         // Just came home and Android is still finishing its home animation: wait until it says it's
         // done (or a short deadline). Opening an app before then can get undone by Android.
@@ -1466,7 +1469,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             val r = Runnable {
                 pendingOpen = null
                 settled = true
-                openApp(app, bounds)
+                open(app, bounds, weather)
             }
             pendingOpen = r
             mainHandler.postDelayed(r, wait)
@@ -1481,6 +1484,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         // slide. So every style except "Zoom from icon" does its whole animation here first (color,
         // fade to dark, or the glass pane filling the screen) and then asks Android to show the app
         // with no animation of its own: one clean cut from our full-screen cover to the app.
+        if (weather && !app.isWeb && !app.isShortcut && app.component.packageName == ChimeLink.PKG &&
+            chimeImpl.openWeather(noAnimation = store.openAnim != 3)) return
         if (store.openAnim == 3) {
             val opts = if (bounds.isEmpty) null
                 else ActivityOptions.makeScaleUpAnimation(arc, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
@@ -1567,14 +1572,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     override fun openWeather() {
         val app = repo.get(store.weatherApp)
-        if (app == null) { pickWeatherApp(); return }
-        // Chime as the weather app: straight to its weather, which asks again as it opens.
-        if (!app.isWeb && !app.isShortcut && app.component.packageName == ChimeLink.PKG && chimeImpl.openWeather(store.openAnim != 3)) {
-            store.pushRecent(app.key)
-            store.bumpLaunch(app.key)
-            return
-        }
-        openApp(app, Rect())
+        if (app != null) open(app, Rect(), weather = true) else pickWeatherApp()
     }
 
     override fun portraitToday(): DailyPortrait.Today? = if (::portrait.isInitialized) portrait.today else null
