@@ -112,6 +112,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
     private val refreshers = ArrayList<() -> Unit>()
     private val cards = ArrayList<View>()
     private val tileViews = ArrayList<View>()
+    private val tileIcons = ArrayList<Int>()
     private var topInset = dp(32)
     private var bottomInset = dp(24)
     private var onGlass = false
@@ -262,8 +263,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         start.text = "Start  →"
         start.typeface = Fonts.bodyMedium
         start.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        start.setTextColor(Retro.BG)
         start.setPadding(dp(28), dp(16), dp(28), dp(16))
+        Lens.main(start)
         start.setOnClickListener { finish() }
         welcomeCol.addView(start, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         welcome.addView(welcomeCol, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -281,7 +282,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         head.addView(TextView(context).apply {
             text = "Settings"
             typeface = Fonts.display
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 36f)
             setTextColor(Retro.INK)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(TextView(context).apply {
@@ -300,7 +301,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), 0, dp(10), 0)
         }
-        cards.add(bar)
+        bar.background = Glass(22f * d, d, Glass.Depth.WELL)
         bar.addView(SearchGlyph(context), LinearLayout.LayoutParams(dp(18), dp(18)))
         search.hint = "Search settings"
         search.typeface = Fonts.body
@@ -409,7 +410,6 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         t.orientation = LinearLayout.VERTICAL
         t.setPadding(dp(16), dp(16), dp(14), dp(16))
         t.minimumHeight = dp(132)
-        cards.add(t)
         tileViews.add(t)
         t.addView(TileGlyph(context, icon), LinearLayout.LayoutParams(dp(30), dp(30)))
         t.addView(TextView(context).apply {
@@ -426,14 +426,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             maxLines = 3
         }, lp().apply { topMargin = dp(3) })
         t.isClickable = true
-        t.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> v.animate().setStartDelay(0L).scaleX(0.96f).scaleY(0.96f).setDuration(Motion.ms(90L)).start()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    v.animate().setStartDelay(0L).scaleX(1f).scaleY(1f).setDuration(Motion.ms(260L)).setInterpolator(OvershootInterpolator(2.5f)).start()
-            }
-            false
-        }
+        tileIcons.add(icon)
+        Press.attach(t, 0.96f)
         t.setOnClickListener { tick(); onTap() }
         return t
     }
@@ -464,13 +458,10 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             val r = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(16), dp(12), dp(16), dp(12))
-                background = GradientDrawable().apply {
-                    cornerRadius = 16f * d
-                    setColor(Retro.withAlpha(Retro.INK, 0.06f))
-                    setStroke(dp(1), Retro.withAlpha(Retro.INK, 0.1f))
-                }
+                background = Glass(18f * d, d)
                 setOnClickListener { tick(); openPage(item.page, item.view) }
             }
+            Press.attach(r, 0.97f)
             r.addView(TextView(context).apply {
                 text = item.title
                 typeface = Fonts.body
@@ -519,18 +510,14 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         p.col.addView(TextView(context).apply {
             text = name
             typeface = Fonts.display
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
             setTextColor(Retro.INK)
         }, lp().apply { topMargin = dp(4); leftMargin = dp(4) })
         introText.getOrNull(i)?.let { words ->
             val box = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(16), dp(14), dp(14), dp(6))
-                background = GradientDrawable().apply {
-                    setColor(Retro.withAlpha(Retro.INK, 0.07f))
-                    cornerRadius = 18f * d
-                    setStroke(dp(1).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.12f))
-                }
+                background = Glass(18f * d, d, Glass.Depth.FLOAT)
             }
             box.addView(TextView(context).apply {
                 text = words
@@ -548,7 +535,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
                 setOnClickListener {
                     tick()
                     store.markIntroSeen(i)
-                    box.animate().alpha(0f).translationY(-6f * d).setDuration(Motion.ms(180L)).withEndAction { box.visibility = GONE }.start()
+                    Motion.glide(box, Motion.leave(), y = -6f * d, alpha = 0f) { box.visibility = GONE }
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             p.intro = box
@@ -700,9 +687,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             cell.setOnClickListener {
                 if (!isShowing) return@setOnClickListener
                 tick()
-                pic.animate().scaleX(0.94f).scaleY(0.94f).setDuration(Motion.ms(90L)).withEndAction {
-                    pic.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ms(220L)).setInterpolator(OvershootInterpolator(2.5f)).start()
-                }.start()
+                Motion.squeeze(pic, 1f, from = 0.94f)
                 pic.postDelayed({ actions.useLayout(i) }, 160L)
             }
             row.addView(cell, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -874,9 +859,9 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         texts.addView(titleView(title))
         val s = subView()
         texts.addView(s)
-        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(12) })
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(16) })
         val sw = Switch(context)
-        row.addView(sw, LinearLayout.LayoutParams(dp(48), dp(28)))
+        row.addView(sw, LinearLayout.LayoutParams(dp(52), dp(32)))
         refreshers.add {
             sw.set(get(), false)
             val st = sub?.invoke()
@@ -931,6 +916,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             typeface = Fonts.bodyMedium
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(Retro.RING[1])
+            fontFeatureSettings = "tnum"
         }
         head.addView(value)
         box.addView(head)
@@ -988,6 +974,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
 
     private lateinit var photoRows: List<View>
     private lateinit var grainRow: View
+    private lateinit var dayRow: View
     private lateinit var glucoseRows: List<View>
 
     private fun buildPages() {
@@ -1039,14 +1026,18 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             get = { store.bdGrain.coerceIn(0, 3) }) { v -> store.bdGrain = v; actions.lookChanged(false) }
         val rain = switchRow("Weather on the glass", { "Rain, fog and sunset glow on your photo" }, "rain drops fog sunset weather glass",
             get = { store.weatherGlass }, set = { store.weatherGlass = it })
-        val day = switchRow("Follows the day", { "Crisp mornings, a warm glow near sunset, deep and soft at night" },
-            "film stock day night morning sunset warm time of day tint", get = { store.filmStock }) { v -> store.filmStock = v; actions.lookChanged(false) }
+        val day = switchRow("Follows the day", {
+            if (store.backdrop == 1) "A sunburst behind the clock: low at dawn, high at noon, stars and the moon at night"
+            else "Crisp mornings, a warm glow near sunset, deep and soft at night"
+        },
+            "film stock day night morning sunset warm time of day tint sunburst sun stars moon", get = { store.filmStock }) { v -> store.filmStock = v; actions.lookChanged(false) }
         val behind = switchRow("Clock behind the subject", { "The clock tucks behind whoever's in your photo" }, "subject person depth clock behind",
             get = { store.clockBehind }) { v -> store.clockBehind = v; actions.clockBehindChanged() }
         val develop = switchRow("Develop in the morning", { "The first unlock each day, home develops like a Polaroid" },
             "polaroid develop morning fade unlock instant film", get = { store.developMorning }, set = { store.developMorning = it })
         linkRow({ "See it develop" }, null, "preview polaroid develop") { actions.previewDevelop() }
-        photoRows = listOf(change, album, every, order, live, rain, day, behind)
+        photoRows = listOf(change, album, every, order, live, rain, behind)
+        dayRow = day
         linkRow({ if (actions.liveWallpaperOn()) "Smooth home wallpaper: on" else "Turn on the smooth home wallpaper" },
             { "No zoom when you swipe home" }, "live wallpaper zoom smooth") { actions.setupLiveWallpaper(report()) }
         group("LETTERS")
@@ -1225,12 +1216,10 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         val w = width.toFloat().coerceAtLeast(1f)
         p.scroll.translationX = w * 0.6f
         p.scroll.alpha = 0f
-        p.scroll.animate().translationX(0f).alpha(1f).setDuration(Motion.ms(300L)).setInterpolator(DecelerateInterpolator(2.2f)).withEndAction {
-            if (highlight != null) reveal(p, highlight)
-        }.start()
+        Motion.glide(p.scroll, Motion.sheet(), x = 0f, alpha = 1f) { if (highlight != null) reveal(p, highlight) }
         // Its sections follow one after another.
         for (k in 2 until p.col.childCount) ease(p.col.getChildAt(k), 60L + (k - 2) * 34L, 18f)
-        hub.animate().translationX(-w * 0.25f).alpha(0f).setDuration(Motion.ms(260L)).setInterpolator(DecelerateInterpolator(2f)).start()
+        Motion.glide(hub, Motion.settle(), x = -w * 0.25f, alpha = 0f)
         watchBack(true)
     }
 
@@ -1245,16 +1234,9 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         watchBack(false)
         hideKeyboard()
         val w = width.toFloat().coerceAtLeast(1f)
-        val left = (1f - p.scroll.translationX / w).coerceIn(0f, 1f)
-        val time = if (swiped) (120L + 200L * left).toLong() else 240L
-        p.scroll.animate().cancel()
-        p.scroll.animate().translationX(if (swiped) w else w * 0.6f).alpha(0f).setStartDelay(0L).setDuration(Motion.ms(time))
-            .setInterpolator(DecelerateInterpolator(if (swiped) 1.4f else 2f))
-            .withEndAction { if (current !== p) p.scroll.visibility = GONE }.start()
+        Motion.glide(p.scroll, Motion.leave(), x = if (swiped) w else w * 0.6f, alpha = 0f) { if (current !== p) p.scroll.visibility = GONE }
         hub.visibility = VISIBLE
-        hub.animate().cancel()
-        hub.animate().translationX(0f).alpha(1f).setStartDelay(0L).setDuration(Motion.ms(if (swiped) time + 40L else 280L))
-            .setInterpolator(DecelerateInterpolator(2f)).start()
+        Motion.glide(hub, Motion.settle(), x = 0f, alpha = 1f)
     }
 
     // ================================================================ swiping back from a page
@@ -1298,8 +1280,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         if (dx > touchSlop && dx > abs(dy) * 1.4f) {
             swiping = true
             swipeX += touchSlop // no jump: the page starts moving from here
-            current?.scroll?.animate()?.cancel()
-            hub.animate().cancel()
+            current?.scroll?.let { Motion.stop(it) }
+            Motion.stop(hub)
             hideKeyboard()
             parent?.requestDisallowInterceptTouchEvent(true)
             return true
@@ -1323,12 +1305,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
     private fun keepPage() {
         val p = current ?: return
         val w = width.toFloat().coerceAtLeast(1f)
-        p.scroll.animate().cancel()
-        p.scroll.animate().translationX(0f).alpha(1f).setStartDelay(0L).setDuration(Motion.ms(260L))
-            .setInterpolator(OvershootInterpolator(0.8f)).start()
-        hub.animate().cancel()
-        hub.animate().translationX(-w * 0.25f).alpha(0f).setStartDelay(0L).setDuration(Motion.ms(220L))
-            .setInterpolator(DecelerateInterpolator(2f)).start()
+        Motion.glide(p.scroll, Motion.sheet(), x = 0f, alpha = 1f)
+        Motion.glide(hub, Motion.settle(), x = -w * 0.25f, alpha = 0f)
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
@@ -1405,8 +1383,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         override fun onBackStarted(backEvent: BackEvent) {
             backCovered = covered()
             if (backCovered) return
-            current?.scroll?.animate()?.cancel()
-            hub.animate().cancel()
+            current?.scroll?.let { Motion.stop(it) }
+            Motion.stop(hub)
             hideKeyboard()
         }
         override fun onBackProgressed(backEvent: BackEvent) {
@@ -1468,10 +1446,12 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         for (k in stripeViews.indices) stripeViews[k].setBackgroundColor(Retro.STRIPE[k % Retro.STRIPE.size])
         val photo = store.backdrop == 2
         for (v in photoRows) v.visibility = if (photo) VISIBLE else GONE
+        dayRow.visibility = if (store.backdrop != 0) VISIBLE else GONE
         grainRow.visibility = if (store.backdrop == 1) VISIBLE else GONE // with a photo it's in the live editor
         val g = actions.glucoseOn()
         for (v in glucoseRows) v.visibility = if (g) VISIBLE else GONE
-        start.background = GradientDrawable().apply { setColor(Retro.RING[0]); cornerRadius = 30f * d }
+        (start.background as? Lens)?.accent = Retro.RING[1]
+        start.setTextColor(Lens.on(Retro.RING[1]))
     }
 
     /** The backdrop photo or its look changed: redo the frosted glass behind Settings. */
@@ -1485,14 +1465,13 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         val src = glassSource?.invoke()
         onGlass = src != null
         background = if (src != null) GlassDrawable(this, src.first, src.second, 0f, d) else GradientDrawable().apply { setColor(Retro.BG) }
-        for (c in cards) c.background = GradientDrawable().apply {
-            cornerRadius = 22f * d
-            if (onGlass) {
-                setColor(Retro.withAlpha(Retro.INK, 0.06f))
-                setStroke(dp(1), Retro.withAlpha(Retro.INK, 0.1f))
-            } else {
-                setColor(Retro.SHEET)
-            }
+        // Panes of the house glass: see-through, so the frosted photo (or the plain dark) carries on through them.
+        for (c in cards) if (c.background !is Glass) c.background = Glass(22f * d, d)
+        // Each tile is lit from inside in its icon's colour, as the siblings' are.
+        tileViews.forEachIndexed { i, t ->
+            val g = t.background as? Glass ?: Glass(24f * d, d, Glass.Depth.FLOAT).also { it.glowX = 31f * d; it.glowY = 31f * d; t.background = it }
+            val col = Retro.RING[(tileIcons.getOrNull(i) ?: 0) % Retro.RING.size]
+            if (g.glow != col) g.glow = col
         }
     }
 
@@ -1520,20 +1499,15 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         hub.scrollTo(0, 0)
         welcome.scrollTo(0, 0)
         visibility = VISIBLE
-        alpha = 0f
-        translationY = 24f * d
-        animate().alpha(1f).translationY(0f).setDuration(Motion.ms(320L)).setInterpolator(DecelerateInterpolator(2f)).start()
+        if (Motion.on) { alpha = 0f; translationY = 24f * d }
+        Motion.glide(this, Motion.sheet(), y = 0f, alpha = 1f)
         // The tiles arrive one after another.
         if (!first) tileViews.forEachIndexed { i, t -> ease(t, 90L + i * 38L, 22f) }
     }
 
     /** Fades [v] in from a little below, after [delay]. */
     private fun ease(v: View, delay: Long, rise: Float) {
-        v.animate().cancel()
-        v.alpha = 0f
-        v.translationY = rise * d
-        v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(Motion.ms(320L))
-            .setInterpolator(DecelerateInterpolator(2.2f)).withEndAction { v.animate().setStartDelay(0L) }.start()
+        Motion.enter(v, delay, rise)
     }
 
     /** The name boxes showing right now (null when Settings hasn't been opened, so nothing's saved from them). */
@@ -1546,13 +1520,14 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         hideKeyboard()
         watchBack(false)
         swiping = false
-        animate().alpha(0f).translationY(-16f * d).setDuration(Motion.ms(240L)).withEndAction {
+        Motion.glide(this, Motion.leave(), y = -16f * d, alpha = 0f) {
             visibility = GONE
             current?.scroll?.visibility = GONE
             current = null
+            Motion.stop(hub)
             hub.translationX = 0f
             hub.alpha = 1f
-        }.start()
+        }
     }
 
     fun setStatus(text: String) {
@@ -1575,37 +1550,34 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
 
     // ================================================================ small views
 
-    /** On/off: a pill track with a knob that springs across. */
+    /** On/off, as in Notes, Crate and Chime: a mustard track when on, the knob springing across and turning dark. */
     private inner class Switch(ctx: Context) : View(ctx) {
         private var on = false
-        private var pos = 0f
+        private val spring = Spring(0f)
+        private val clock = Motion.Clock()
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var anim: ValueAnimator? = null
+        private val r = android.graphics.RectF()
 
         fun set(v: Boolean, animate: Boolean) {
-            val target = if (v) 1f else 0f
-            if (v == on && (pos == target || anim?.isRunning == true)) return
+            if (v == on && spring.target == (if (v) 1f else 0f)) return
             on = v
-            anim?.cancel()
-            if (!animate) { pos = target; invalidate(); return }
-            anim = ValueAnimator.ofFloat(pos, target).apply {
-                duration = Motion.ms(260L)
-                interpolator = OvershootInterpolator(1.8f)
-                addUpdateListener { pos = it.animatedValue as Float; invalidate() }
-                start()
-            }
+            if (animate && Motion.on) spring.to(if (v) 1f else 0f) else spring.snap(if (v) 1f else 0f)
+            clock.rest()
+            invalidate()
         }
 
         override fun onDraw(c: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val r = h / 2f
-            val t = pos.coerceIn(0f, 1f)
-            p.color = Retro.blend(Retro.withAlpha(Retro.INK, 0.2f), Retro.RING[1], t)
-            c.drawRoundRect(0f, 0f, w, h, r, r, p)
-            p.color = Retro.blend(Retro.INK, Retro.BG, t * 0.15f)
-            val kx = r + (w - 2f * r) * pos.coerceIn(-0.1f, 1.1f)
-            c.drawCircle(kx, r, r - 3f * d, p)
+            val moving = spring.step(clock.dt(), clock.nowMs)
+            val f = spring.value.coerceIn(-0.1f, 1.1f)
+            val h = 26 * d
+            r.set(3 * d, (height - h) / 2f, width - 3 * d, (height + h) / 2f)
+            p.color = Retro.blend(Retro.withAlpha(Retro.INK, 0.14f), Retro.RING[1], f.coerceIn(0f, 1f))
+            c.drawRoundRect(r, h / 2, h / 2, p)
+            val kr = h / 2 - 3 * d
+            val x = r.left + h / 2 + (r.width() - h) * f
+            p.color = if (f > 0.5f) Retro.BG else Retro.INK
+            c.drawCircle(x, r.centerY(), kr, p)
+            if (moving) postInvalidateOnAnimation() else clock.rest()
         }
     }
 
@@ -1627,9 +1599,6 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
                 t.setOnClickListener {
                     if (cur == i) return@setOnClickListener
                     select(i)
-                    t.animate().scaleX(1.06f).scaleY(1.06f).setDuration(Motion.ms(90L)).withEndAction {
-                        t.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ms(180L)).start()
-                    }.start()
                     onPick(i)
                 }
                 views.add(t)
