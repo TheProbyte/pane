@@ -428,6 +428,7 @@ class CalendarPage(
     private var shadersFor = -1
 
     private fun refreshGlass() {
+        if (HomeBackdrop.soft) { behindOk = false; invalidate(); return }
         val dm = HomeBackdrop.screenSize(context)
         val w = max(1, dm.first)
         val h = max(1, dm.second)
@@ -451,6 +452,57 @@ class CalendarPage(
         behindOk = true
         background = null
         invalidate()
+    }
+
+    // The season of the month shown, as a wash inside the frost: one gradient per season, made once per height.
+    private val washA = Paint()
+    private val washB = Paint()
+    private val washShaders = arrayOfNulls<android.graphics.LinearGradient>(4)
+    private var washH = -1
+    private var washFrom = -1
+    private var washTo = -1
+    private var washT = 1f
+    private var washRun: Motion.Runner? = null
+
+    /** 0 winter, 1 spring, 2 summer, 3 autumn; the other way round south of the equator, when Bloom knows where it is. */
+    private fun seasonOf(m: YearMonth): Int {
+        val north = (m.monthValue % 12) / 3
+        val lat = store.lastLat
+        return if (!lat.isNaN() && lat < 0f) (north + 2) % 4 else north
+    }
+
+    private fun washShader(season: Int, h: Float): android.graphics.LinearGradient {
+        if (washH != h.toInt()) { washH = h.toInt(); washShaders.fill(null) }
+        washShaders[season]?.let { return it }
+        val top = SEASON_TOP[season]
+        val low = SEASON_LOW[season]
+        return android.graphics.LinearGradient(0f, 0f, 0f, h,
+            intArrayOf(Retro.withAlpha(top, 0.26f), Retro.withAlpha(top, 0.09f), Retro.withAlpha(low, 0.02f), Retro.withAlpha(low, 0.13f)),
+            floatArrayOf(0f, 0.3f, 0.62f, 1f), android.graphics.Shader.TileMode.CLAMP).also { washShaders[season] = it }
+    }
+
+    /** The month shown changed: its season fades in over the last one, on the same spring as the month itself. */
+    private fun settleSeason() {
+        val s = seasonOf(shown)
+        if (s == washTo) return
+        washRun?.cancel()
+        if (washTo < 0 || !isOpen) { washTo = s; washFrom = s; washT = 1f; invalidate(); return }
+        washFrom = if (washT > 0.5f) washTo else washFrom
+        washTo = s
+        washT = 0f
+        washRun = Motion.run(this, Motion.text().apply { to(1f) }, { washT = it.coerceIn(0f, 1f); invalidate() })
+    }
+
+    private fun drawWash(c: Canvas, w: Float, h: Float) {
+        if (washTo < 0) { washTo = seasonOf(shown); washFrom = washTo }
+        if (washT < 0.995f && washFrom != washTo) {
+            washA.shader = washShader(washFrom, h)
+            washA.alpha = (255 * (1f - washT)).toInt()
+            c.drawRect(0f, 0f, w, h, washA)
+        }
+        washB.shader = washShader(washTo, h)
+        washB.alpha = if (washFrom == washTo) 255 else (255 * washT).toInt()
+        c.drawRect(0f, 0f, w, h, washB)
     }
 
     private fun edgeShaders(h: Int) {
@@ -492,6 +544,7 @@ class CalendarPage(
             veil.color = Retro.withAlpha(Retro.SHEET, 0.97f)
         }
         c.drawRect(0f, 0f, w, h, veil)
+        drawWash(c, w, h)
         c.drawRect(0f, 0f, w, h, frost)
 
         // The leading edge, while it's on screen: the frost thins into clear glass (the home screen shows
@@ -657,10 +710,9 @@ class CalendarPage(
         selected = day
         if (cardFor != null) hideCard()
         // The new month slides in from the side you swiped toward.
-        month.animate().cancel()
         month.alpha = 0f
         month.translationY = dir * 28f * d
-        month.animate().alpha(1f).translationY(0f).setDuration(Motion.ms(260L)).setInterpolator(DecelerateInterpolator(2f)).start()
+        Motion.glide(month, Motion.text(), y = 0f, alpha = 1f)
         showMonth()
         load(m)
     }
@@ -669,6 +721,7 @@ class CalendarPage(
         title.text = shown.month.getDisplayName(TextStyle.FULL, Locale.getDefault())
         year.text = shown.year.toString()
         todayBtn.visibility = if (shown == YearMonth.now() && selected == LocalDate.now()) INVISIBLE else VISIBLE
+        settleSeason()
         month.invalidate()
         showDay()
     }
@@ -682,7 +735,7 @@ class CalendarPage(
 
     // ---------------------------------------------------------------- events
 
-    private fun hasPermission() = context.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    private fun hasPermission() = demo != null || context.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     /** Called after the calendar permission is granted (or anything changes). */
     fun reload() {
@@ -692,6 +745,7 @@ class CalendarPage(
 
     private fun load(m: YearMonth) {
         if (!hasPermission()) { byDay = emptyMap(); showDay(); month.invalidate(); return }
+        demo?.let { byDay = it; busy = emptyMap(); loadedFor = m; month.invalidate(); showDay(); return }
         if (loadedFor == m) return
         val gen = ++loadGen
         val start = gridStart(m)
@@ -1340,6 +1394,42 @@ class CalendarPage(
         private val shadeP = Paint(Paint.ANTI_ALIAS_FLAG)
         private val shadeR = android.graphics.RectF()
         private var compactH = 0f
+        // Soft lights under the days: one unit glow per colour, kept, placed with a matrix.
+        private val glowP = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val glowM = android.graphics.Matrix()
+        private val glowColor = IntArray(16)
+        private val glowShader = arrayOfNulls<android.graphics.RadialGradient>(16)
+        private var glows = 0
+        private var tone = 0
+        private var toneAt = -1L
+
+        private fun glowFor(color: Int): android.graphics.RadialGradient {
+            for (k in 0 until glows) if (glowColor[k] == color) return glowShader[k]!!
+            val sh = android.graphics.RadialGradient(0f, 0f, 1f, intArrayOf(color, Retro.withAlpha(color, 0.4f), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            val at = if (glows < glowColor.size) glows++ else 0
+            glowColor[at] = color
+            glowShader[at] = sh
+            return sh
+        }
+
+        private fun glow(c: Canvas, color: Int, x: Float, y: Float, rad: Float, a: Float) {
+            if (a < 0.01f) return
+            val sh = glowFor(color or 0xFF000000.toInt())
+            glowM.setScale(rad, rad)
+            glowM.postTranslate(x, y)
+            sh.setLocalMatrix(glowM)
+            glowP.shader = sh
+            glowP.alpha = (255 * a).toInt().coerceIn(0, 255)
+            c.drawCircle(x, y, rad, glowP)
+        }
+
+        /** The colour of this hour's light (the sunburst's), looked up once a minute. */
+        private fun hourTone(): Int {
+            val min = System.currentTimeMillis() / 60_000L
+            if (min != toneAt) { toneAt = min; tone = Sunburst.toneNow(store.lastLat, store.lastLon) }
+            return tone
+        }
 
         private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
@@ -1444,7 +1534,11 @@ class CalendarPage(
                 val inMonth = YearMonth.from(day) == shown
                 val isToday = day == today
                 val isSel = day == selected
+                // Days with plans glow faintly in their calendar's colour; today sits in this hour's light.
+                val plans = byDay[day]
+                if (plans != null && plans.isNotEmpty() && !isToday) glow(c, plans[0].color, cx, cy, cw * 0.62f, if (inMonth) 0.17f else 0.07f)
                 if (isToday) {
+                    glow(c, hourTone(), cx, cy, cw * 0.95f, 0.42f)
                     circ.color = Retro.RING[1]
                     c.drawCircle(cx, cy, r, circ)
                 } else if (isSel) {
@@ -1505,7 +1599,15 @@ class CalendarPage(
         }
     }
 
+    /** Screenshots only: the month to look at. */
+    internal fun debugMonth(m: YearMonth) = goTo(m, m.atDay(1), 1)
+
     companion object {
+        /** Screenshots only: made-up plans, shown instead of asking for the phone's calendar. */
+        @Volatile internal var demo: Map<LocalDate, List<Ev>>? = null
+        // Winter's cold blue, spring's leaf over blossom, summer's gold over sea, autumn's rust.
+        private val SEASON_TOP = intArrayOf(Color.parseColor("#7FA9CC"), Color.parseColor("#9CC46B"), Color.parseColor("#F0BC42"), Color.parseColor("#E2702F"))
+        private val SEASON_LOW = intArrayOf(Color.parseColor("#B9C4DA"), Color.parseColor("#EFA3B0"), Color.parseColor("#3E9E94"), Color.parseColor("#8A4B2A"))
         private val WORKER = Executors.newSingleThreadExecutor()
         /** Smoked glass: a little less color and light than what's behind. */
         private val GLASS_TINT = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
