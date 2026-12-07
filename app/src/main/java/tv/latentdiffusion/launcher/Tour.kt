@@ -117,13 +117,12 @@ class Tour(
         applyLook()
         bind(false)
         scrim.alpha = 0f
-        scrim.animate().alpha(1f).setDuration(Motion.ms(260L)).start()
+        Motion.glide(scrim, Motion.text(), alpha = 1f)
         card.alpha = 0f
         card.translationY = 40f * d
         card.scaleX = 0.95f
         card.scaleY = 0.95f
-        card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-            .setDuration(Motion.ms(420L)).setInterpolator(OvershootInterpolator(1.1f)).start()
+        Motion.glide(card, Motion.sheet(), y = 0f, alpha = 1f, scale = 1f)
     }
 
     fun hide() = finish()
@@ -132,9 +131,8 @@ class Tour(
         if (!isOpen) return
         isOpen = false
         store.tourDone = true
-        scrim.animate().alpha(0f).setDuration(Motion.ms(220L)).start()
-        card.animate().alpha(0f).translationY(30f * d).setDuration(Motion.ms(220L)).setInterpolator(DecelerateInterpolator(1.5f))
-            .withEndAction { if (!isOpen) visibility = GONE }.start()
+        Motion.glide(scrim, Motion.leave(), alpha = 0f)
+        Motion.glide(card, Motion.leave(), y = 30f * d, alpha = 0f) { if (!isOpen) visibility = GONE }
     }
 
     private fun go(to: Int) {
@@ -145,11 +143,11 @@ class Tour(
         if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         // The words slide out the way you're going and the next ones slide in after them.
         val shift = 28f * d * (if (forward) 1f else -1f)
-        text.animate().alpha(0f).translationX(-shift).setDuration(Motion.ms(140L)).setInterpolator(DecelerateInterpolator(1.5f)).withEndAction {
+        Motion.glide(text, Motion.leave(), x = -shift, alpha = 0f) {
             bind(true)
             text.translationX = shift
-            text.animate().alpha(1f).translationX(0f).setDuration(Motion.ms(260L)).setInterpolator(DecelerateInterpolator(2f)).start()
-        }.start()
+            Motion.glide(text, Motion.text(), x = 0f, alpha = 1f)
+        }
     }
 
     private fun bind(keepText: Boolean) {
@@ -173,15 +171,7 @@ class Tour(
 
     private fun applyLook() {
         val src = glassSource()
-        card.background = if (src != null) {
-            GlassDrawable(card, src.first, src.second, 28f * d, d).also { it.allCorners = true }
-        } else {
-            GradientDrawable().apply {
-                setColor(Retro.withAlpha(Retro.SHEET, 0.98f))
-                cornerRadius = 28f * d
-                setStroke(dp(1).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.12f))
-            }
-        }
+        card.background = Glass.over(card, src, 28f * d, d, Glass.Depth.FLOAT)
     }
 
     // Swipe the card sideways to move between steps; taps outside the card do nothing (it's a tour).

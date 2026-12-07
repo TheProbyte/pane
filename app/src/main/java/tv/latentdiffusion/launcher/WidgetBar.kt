@@ -98,6 +98,8 @@ class WidgetBar(
     private var topInset = 0
     private var bottomInset = 0
     private var glass: GlassDrawable? = null
+    /** With no photo to frost: solid glass, rounded on the side that faces the screen. */
+    private fun plainGlass() = Glass(26f * d, d, solid = true, corners = if (atTop) Glass.Corners.BOTTOM else Glass.Corners.TOP)
     private var heightAnim: ValueAnimator? = null
     /** Values shown in the Size tab, refreshed as you resize on the screen. */
     private val values = ArrayList<() -> Unit>()
@@ -192,7 +194,7 @@ class WidgetBar(
         visibility = VISIBLE
         val src = glassSource()
         glass = if (src != null) GlassDrawable(this, src.first, src.second, 26f * d, d).also { it.flipped = atTop } else null
-        background = glass ?: ColorDrawable(Retro.withAlpha(Retro.SHEET, 0.97f))
+        background = glass ?: plainGlass()
         shownUids = ""
         rebuild(false)
         alpha = 0f
@@ -294,6 +296,7 @@ class WidgetBar(
                 layoutParams = lp
             }
             glass?.flipped = atTop
+            if (glass == null) background = plainGlass()
             applyPadding()
             translationY = (if (atTop) -46f else 46f) * d
             animate().alpha(dragAlpha).translationY(0f).setDuration(Motion.ms(260L)).setInterpolator(OvershootInterpolator(1f))
@@ -407,10 +410,7 @@ class WidgetBar(
             else -> head.addView(pillAction("+ Add") { adding = true; rebuild(true) })
         }
         // Done: the one clear way out.
-        head.addView(pillAction("Done") { listener.done() }.apply {
-            background = GradientDrawable().apply { cornerRadius = 40f * d; setColor(Retro.RING[1]) }
-            setTextColor(Retro.BG)
-        })
+        head.addView(pillAction("Done") { listener.done() }.also { Lens.main(it) })
     }
 
     private fun action(text: String, color: Int, onTap: () -> Unit): TextView = TextView(context).apply {
@@ -426,9 +426,8 @@ class WidgetBar(
         this.text = text
         typeface = Fonts.bodyMedium
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-        setTextColor(Retro.BG)
-        background = GradientDrawable().apply { cornerRadius = 40f * d; setColor(Retro.INK) }
         setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+        Lens.plain(this)
         setOnClickListener { tick(); onTap() }
         layoutParams = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8f) }
     }
@@ -743,9 +742,8 @@ class WidgetBar(
         gravity = Gravity.CENTER
         typeface = Fonts.bodyMedium
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        setTextColor(Retro.BG)
-        background = GradientDrawable().apply { cornerRadius = 40f * d; setColor(Retro.INK) }
         setPadding(dp(16f), dp(11f), dp(16f), dp(11f))
+        Lens.main(this)
         setOnClickListener { tick(); onTap() }
         layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14f) }
     }
@@ -878,10 +876,7 @@ class WidgetBar(
             gravity = Gravity.CENTER
             minWidth = dp(64f)
             setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
-            background = GradientDrawable().apply {
-                cornerRadius = 10f * d
-                setStroke(dp(1f).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.18f))
-            }
+            background = Glass(10f * d, d, Glass.Depth.WELL)
         }
         row.addView(value)
         fun paintValue() {
@@ -910,11 +905,7 @@ class WidgetBar(
             t.typeface = Fonts.bodyMedium
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             t.setTextColor(Retro.INK)
-            t.background = GradientDrawable().apply {
-                cornerRadius = 12f * d
-                setColor(Retro.withAlpha(Retro.INK, 0.08f))
-                setStroke(dp(1f).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.2f))
-            }
+            t.background = Glass(12f * d, d, Glass.Depth.FLOAT)
             var held = 0
             var interval = 110L
             val bump = {
@@ -1080,11 +1071,7 @@ class WidgetBar(
         t.typeface = Fonts.bodyMedium
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         t.setTextColor(Retro.INK)
-        t.background = GradientDrawable().apply {
-            cornerRadius = 14f * d
-            setColor(Retro.withAlpha(Retro.INK, 0.08f))
-            setStroke(dp(1f).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.2f))
-        }
+        t.background = Glass(14f * d, d, Glass.Depth.FLOAT)
         var interval = 120L
         var held = 0
         val repeat = object : Runnable {
@@ -1167,11 +1154,7 @@ class WidgetBar(
         val cell = LinearLayout(context)
         cell.orientation = VERTICAL
         cell.setPadding(dp(14f), dp(11f), dp(12f), dp(11f))
-        cell.background = GradientDrawable().apply {
-            cornerRadius = 16f * d
-            setColor(Retro.withAlpha(Retro.INK, 0.06f))
-            setStroke(dp(1f).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.16f))
-        }
+        cell.background = Glass(16f * d, d)
         cell.addView(TextView(context).apply {
             text = k.name
             typeface = Fonts.bodyMedium

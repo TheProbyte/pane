@@ -119,16 +119,14 @@ class LookEditor(
         buildContent()
         panel.translationY = 60f * d
         panel.alpha = 0f
-        panel.animate().translationY(0f).alpha(1f).setDuration(Motion.ms(280L)).setInterpolator(DecelerateInterpolator(2f)).start()
+        Motion.glide(panel, Motion.sheet(), y = 0f, alpha = 1f)
     }
 
     fun hide() {
         if (!isOpen) return
         isOpen = false
         setPreview(-1)
-        panel.animate().translationY(60f * d).alpha(0f).setDuration(Motion.ms(200L)).withEndAction {
-            if (!isOpen) visibility = GONE
-        }.start()
+        Motion.glide(panel, Motion.leave(), y = 60f * d, alpha = 0f) { if (!isOpen) visibility = GONE }
         listener.closed()
     }
 
@@ -139,8 +137,7 @@ class LookEditor(
 
     private fun applyGlass() {
         val src = glassSource()
-        panel.background = if (src != null) GlassDrawable(panel, src.first, src.second, 28f * d, d)
-        else ColorDrawable(Retro.withAlpha(Retro.SHEET, 0.97f))
+        panel.background = Glass.over(panel, src, 28f * d, d, corners = Glass.Corners.TOP)
     }
 
     private fun setPreview(mode: Int) {
@@ -163,7 +160,7 @@ class LookEditor(
             t.setTextColor(if (i == tab) Retro.INK else Retro.DIM)
             t.gravity = Gravity.CENTER
             t.setPadding(dp(4), dp(8), dp(4), dp(8))
-            t.background = if (i == tab) GradientDrawable().apply { setColor(Retro.withAlpha(Retro.INK, 0.12f)); cornerRadius = 40f * d } else null
+            t.background = if (i == tab) Lens(d) else null
             t.setOnClickListener {
                 if (tab == i) return@setOnClickListener
                 tick()
@@ -272,13 +269,7 @@ class LookEditor(
             val cur = current()
             for (i in 0 until row.childCount) {
                 val t = row.getChildAt(i) as TextView
-                val on = i == cur
-                t.typeface = if (on) Fonts.bodyMedium else Fonts.body
-                t.setTextColor(if (on) Retro.BG else Retro.INK)
-                t.background = GradientDrawable().apply {
-                    cornerRadius = 40f * d
-                    if (on) setColor(Retro.INK) else setStroke(dp(1).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.25f))
-                }
+                Controls.paintPill(t, i == cur)
             }
         }
         options.forEachIndexed { i, o ->

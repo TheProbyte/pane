@@ -32,15 +32,14 @@ object Controls {
         setTextColor(Retro.DIM)
     }
 
-    /** A pill-shaped choice; [on] fills it. */
-    fun paintPill(t: TextView, on: Boolean, accent: Int = Retro.INK) {
+    /** A pill-shaped choice, of the buttons' glass; the chosen one ([on]) is tinted mustard. */
+    fun paintPill(t: TextView, on: Boolean, accent: Int = Retro.RING[1]) {
         val d = t.resources.displayMetrics.density
         t.typeface = if (on) Fonts.bodyMedium else Fonts.body
-        t.setTextColor(if (on) Retro.BG else Retro.INK)
-        t.background = GradientDrawable().apply {
-            cornerRadius = 40f * d
-            if (on) setColor(accent) else setStroke(d.roundToInt().coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.25f))
-        }
+        t.setTextColor(if (on) Lens.on(accent) else Retro.INK)
+        // The same glass each time it's repainted: only its tint changes.
+        val lens = t.background as? Lens ?: Lens(d).also { it.tint = 0.32f; t.background = it; Press.attach(t, 0.96f) }
+        lens.accent = if (on) accent else null
     }
 
     /** A row of pills, one chosen; scrolls sideways when it doesn't fit. */
@@ -100,6 +99,7 @@ object Controls {
             typeface = Fonts.bodyMedium
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(Retro.INK)
+            fontFeatureSettings = "tnum"
         }
         head.addView(value)
         box.addView(head)
@@ -141,15 +141,14 @@ object Controls {
         private val d = resources.displayMetrics.density
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private var shown = 0f
+        private val ring = Motion.pop(0f)
+        private var run: Motion.Runner? = null
         var on = false
             set(v) {
                 field = v
-                animate().cancel()
-                val a = android.animation.ValueAnimator.ofFloat(shown, if (v) 1f else 0f)
-                a.duration = Motion.ms(220L)
-                a.interpolator = android.view.animation.OvershootInterpolator(2.2f)
-                a.addUpdateListener { shown = it.animatedValue as Float; invalidate() }
-                a.start()
+                ring.to(if (v) 1f else 0f)
+                run?.cancel()
+                run = Motion.run(this, ring, { shown = it; invalidate() })
             }
 
         override fun onDraw(c: Canvas) {
@@ -216,11 +215,13 @@ class GlassSlider(
         c.drawCircle(xv, cy, (10f + 2f * pressed) * d, knob)
     }
 
+    private val pressS = Motion.press(0f)
+    private var pressRun: Motion.Runner? = null
+
     private fun press(on: Boolean) {
-        val a = android.animation.ValueAnimator.ofFloat(pressed, if (on) 1f else 0f)
-        a.duration = Motion.ms(160L)
-        a.addUpdateListener { pressed = it.animatedValue as Float; invalidate() }
-        a.start()
+        pressS.to(if (on) 1f else 0f)
+        pressRun?.cancel()
+        pressRun = Motion.run(this, pressS, { pressed = it; invalidate() })
     }
 
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()

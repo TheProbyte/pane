@@ -97,10 +97,7 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
         panel.orientation = LinearLayout.VERTICAL
         panel.isClickable = true
         val r = 28f * d
-        panel.background = GradientDrawable().apply {
-            setColor(Retro.SHEET)
-            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-        }
+        panel.background = Glass(r, d, solid = true, corners = Glass.Corners.TOP)
         panel.setPadding(dp(24), dp(12), dp(24), dp(16))
 
         val handle = View(ctx).apply {
@@ -114,7 +111,7 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
         val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val titles = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         kicker.typeface = Fonts.bodyMedium
-        kicker.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        kicker.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         kicker.letterSpacing = 0.16f
         title.typeface = Fonts.display
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
@@ -124,9 +121,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
         header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         action.typeface = Fonts.bodyMedium
         action.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        action.setTextColor(Retro.BG)
-        action.background = GradientDrawable().apply { setColor(Retro.RING[0]); cornerRadius = 22f * d }
         action.setPadding(dp(18), dp(12), dp(18), dp(12))
+        Lens.main(action)
         action.visibility = GONE
         action.setOnClickListener { applySelection() }
         header.addView(action)
@@ -146,7 +142,7 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
         nameField.setHintTextColor(Retro.FAINT)
         nameField.isSingleLine = true
         nameField.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-        nameField.background = GradientDrawable().apply { setColor(Retro.BG); cornerRadius = 14f * d }
+        nameField.background = Glass(22f * d, d, Glass.Depth.WELL)
         nameField.setPadding(dp(16), dp(10), dp(16), dp(10))
         nameField.visibility = GONE
         panel.addView(nameField, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -161,8 +157,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
         search.isSingleLine = true
         search.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         search.imeOptions = EditorInfo.IME_ACTION_GO
-        search.background = GradientDrawable().apply { setColor(Retro.BG); cornerRadius = 14f * d }
-        search.setPadding(dp(16), dp(14), dp(16), dp(14))
+        search.background = Glass(22f * d, d, Glass.Depth.WELL)
+        search.setPadding(dp(18), dp(14), dp(18), dp(14))
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -335,9 +331,9 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
 
         visibility = VISIBLE
         isOpen = true
-        scrim.animate().alpha(1f).setDuration(Motion.ms(200L)).start()
+        Motion.glide(scrim, Motion.text(), alpha = 1f)
         panel.translationY = h.toFloat()
-        panel.animate().translationY(0f).setDuration(Motion.ms(360L)).setInterpolator(DecelerateInterpolator(2.4f)).start()
+        Motion.glide(panel, Motion.sheet(), y = 0f)
 
         // No keyboard until you tap the search box (it sits at the bottom, under your thumb).
     }
@@ -368,16 +364,13 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
         isOpen = false
         context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(search.windowToken, 0)
         search.clearFocus()
-        scrim.animate().alpha(0f).setDuration(Motion.ms(200L)).start()
-        panel.animate().translationY(max(panel.height, dp(600)).toFloat()).setDuration(Motion.ms(240L))
-            .setInterpolator(DecelerateInterpolator())
-            .withEndAction {
-                if (!isOpen) {
-                    grid.setSelection(0)
-                    visibility = GONE
-                }
+        Motion.glide(scrim, Motion.leave(), alpha = 0f)
+        Motion.glide(panel, Motion.leave(), y = max(panel.height, dp(600)).toFloat()) {
+            if (!isOpen) {
+                grid.setSelection(0)
+                visibility = GONE
             }
-            .start()
+        }
     }
 
     fun refresh() = refilter(search.text?.toString() ?: "")
@@ -426,6 +419,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
                     }
                 }
                 if (draggingSheet) {
+                    Motion.stop(panel)
+                    Motion.stop(scrim)
                     val pull = (dy - 10f * d).coerceAtLeast(0f)
                     panel.translationY = pull
                     scrim.alpha = (1f - pull / panel.height.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -443,8 +438,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
                     if (dy > 100f * d || vy > 900f * d) {
                         hide()
                     } else {
-                        panel.animate().translationY(0f).setDuration(Motion.ms(220L)).setInterpolator(DecelerateInterpolator()).start()
-                        scrim.animate().alpha(1f).setDuration(Motion.ms(220L)).start()
+                        Motion.glide(panel, Motion.sheet(), y = 0f)
+                        Motion.glide(scrim, Motion.text(), alpha = 1f)
                     }
                     return true
                 }
@@ -481,20 +476,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
     private fun applyLook() {
         val src = glassSource?.invoke()
         val r = 28f * d
-        if (src != null) {
-            panel.background = GlassDrawable(panel, src.first, src.second, r, d)
-            scrim.setBackgroundColor(Color.argb(70, 13, 11, 9))
-            search.background = GradientDrawable().apply {
-                setColor(Retro.withAlpha(Retro.INK, 0.08f)); cornerRadius = 14f * d
-                setStroke((1f * d).toInt(), Retro.withAlpha(Retro.INK, 0.18f))
-            }
-        } else {
-            panel.background = GradientDrawable().apply {
-                setColor(Retro.SHEET); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            }
-            scrim.setBackgroundColor(Color.argb(160, 13, 11, 9))
-            search.background = GradientDrawable().apply { setColor(Retro.BG); cornerRadius = 14f * d }
-        }
+        panel.background = Glass.over(panel, src, r, d, corners = Glass.Corners.TOP)
+        scrim.setBackgroundColor(Retro.withAlpha(Retro.BG, if (src != null) 0.28f else 0.62f))
     }
 
     /** Edit a folder: name it and tap the apps that go in it. */
@@ -833,7 +816,7 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
             addView(glyph, LayoutParams((56 * d).toInt(), (56 * d).toInt()))
             label.typeface = Fonts.body
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            label.setTextColor(Color.parseColor("#D8CBB6"))
+            label.setTextColor(Retro.withAlpha(Retro.INK, 0.86f))
             label.gravity = Gravity.CENTER_HORIZONTAL
             label.isSingleLine = true
             label.ellipsize = TextUtils.TruncateAt.END
@@ -844,7 +827,7 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
             glyph.app = app
             glyph.picked = isSelected
             label.text = app.label
-            label.setTextColor(if (isSelected) Retro.RING[1] else Color.parseColor("#D8CBB6"))
+            label.setTextColor(if (isSelected) Retro.RING[1] else Retro.withAlpha(Retro.INK, 0.86f))
             contentDescription = app.label
         }
     }

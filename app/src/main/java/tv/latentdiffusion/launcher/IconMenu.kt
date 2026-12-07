@@ -168,52 +168,34 @@ class IconMenu(
         visibility = VISIBLE
         if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         scrim.alpha = 0f
-        scrim.animate().alpha(1f).setDuration(Motion.ms(200L)).start()
+        Motion.glide(scrim, Motion.text(), alpha = 1f)
         // Springs up from the bottom like Bloom's other glass, a touch of overshoot, then the parts settle in.
         card.alpha = 0f
         card.translationY = 36f * d
         card.scaleX = 0.94f
         card.scaleY = 0.94f
         card.pivotY = card.height.toFloat().takeIf { it > 0f } ?: (300f * d)
-        card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(0L)
-            .setDuration(Motion.ms(380L)).setInterpolator(OvershootInterpolator(1.15f)).start()
+        Motion.glide(card, Motion.sheet(), y = 0f, alpha = 1f, scale = 1f)
         for (k in 0 until chips.childCount) {
             val v = chips.getChildAt(k)
             v.alpha = 0f; v.scaleX = 0.7f; v.scaleY = 0.7f
-            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(Motion.ms(60L + k * 35L))
-                .setDuration(Motion.ms(320L)).setInterpolator(OvershootInterpolator(1.6f)).start()
+            Motion.glide(v, Motion.pop(), alpha = 1f, scale = 1f, after = 60L + k * 35L)
         }
-        for (k in 0 until rows.childCount) {
-            val v = rows.getChildAt(k)
-            v.alpha = 0f; v.translationY = 8f * d
-            v.animate().alpha(1f).translationY(0f).setStartDelay(Motion.ms(120L + k * 22L))
-                .setDuration(Motion.ms(260L)).setInterpolator(DecelerateInterpolator(2f)).start()
-        }
+        for (k in 0 until rows.childCount) Motion.enter(rows.getChildAt(k), 120L + k * 22L, 8f)
     }
 
     fun hide() {
         if (!isOpen) return
         isOpen = false
-        scrim.animate().alpha(0f).setDuration(Motion.ms(180L)).start()
-        card.animate().alpha(0f).translationY(24f * d).scaleX(0.96f).scaleY(0.96f).setStartDelay(0L)
-            .setDuration(Motion.ms(200L)).setInterpolator(DecelerateInterpolator(1.5f))
-            .withEndAction { if (!isOpen) visibility = GONE }.start()
+        Motion.glide(scrim, Motion.leave(), alpha = 0f)
+        Motion.glide(card, Motion.leave(), y = 24f * d, alpha = 0f, scale = 0.96f) { if (!isOpen) visibility = GONE }
     }
 
     /** Frosted glass over the photo, like search and the hold menu (a plain card if there's no photo). */
     private fun applyLook() {
         val src = glassSource()
-        if (src != null) {
-            card.background = GlassDrawable(card, src.first, src.second, 28f * d, d).also { it.allCorners = true }
-            scrim.setBackgroundColor(Retro.withAlpha(Retro.BG, 0.28f))
-        } else {
-            card.background = GradientDrawable().apply {
-                setColor(Retro.withAlpha(Retro.SHEET, 0.98f))
-                cornerRadius = 28f * d
-                setStroke(dp(1).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.12f))
-            }
-            scrim.setBackgroundColor(Retro.withAlpha(Retro.BG, 0.55f))
-        }
+        card.background = Glass.over(card, src, 28f * d, d, Glass.Depth.FLOAT)
+        scrim.setBackgroundColor(Retro.withAlpha(Retro.BG, if (src != null) 0.28f else 0.55f))
         card.clipToOutline = true
         card.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(view: View, outline: android.graphics.Outline) {
