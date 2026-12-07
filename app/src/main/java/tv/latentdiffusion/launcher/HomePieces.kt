@@ -124,8 +124,9 @@ class HomePieces(private val view: View, private val env: Env) {
         private set
 
     private val clockPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { letterSpacing = 0.16f }
+    // Numbers that change in place (the battery, glucose, steps) keep their width: tabular figures.
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
+    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { letterSpacing = 0.16f; fontFeatureSettings = "tnum" }
     private val versePaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }

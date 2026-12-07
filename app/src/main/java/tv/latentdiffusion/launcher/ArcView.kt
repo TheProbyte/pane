@@ -668,8 +668,9 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     private val grainPaint = Paint()
     private var grainReady = false
     private val clockPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 88f * d }
-    private val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 16f * d }
-    private val hintPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f * d; letterSpacing = 0.16f }
+    // Numbers that change in place (the battery, glucose, a song's time) keep their width: tabular figures.
+    private val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 16f * d; fontFeatureSettings = "tnum" }
+    private val hintPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f * d; letterSpacing = 0.16f; fontFeatureSettings = "tnum" }
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 58f * d }
     private val catPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 28f * d; textAlign = Paint.Align.CENTER }
     private val revealPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 56f * d; textAlign = Paint.Align.CENTER }
@@ -1544,6 +1545,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     fun arrive() {
         if (dragging || revealing || placing || menuOpen || folder != null || gCardOpen || mCardOpen || wCardOpen || bCardOpen) return
         val now = SystemClock.uptimeMillis()
+        sunburst.wake(now)
         puckArrive.snap(0.55f)
         puckArrive.to(1f, 0L, now)
         topArrive.snap(0f)
@@ -1733,6 +1735,36 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         return TextUtils.ellipsize(text, paint, w, TextUtils.TruncateAt.END).toString().also { ellCache[key] = it }
     }
 
+    // One light per ring (and one for no ring yet), remade only when that ring's colour changes.
+    private val spotColor = IntArray(Store.MAX_RINGS + 1)
+    private val spotShader = arrayOfNulls<android.graphics.RadialGradient>(Store.MAX_RINGS + 1)
+    private fun spotFor(i: Int, color: Int): android.graphics.RadialGradient {
+        val sh = spotShader[i]
+        if (sh != null && spotColor[i] == color) return sh
+        spotColor[i] = color
+        return android.graphics.RadialGradient(0f, 0f, 1f, intArrayOf(Retro.withAlpha(color, 0.30f), Retro.withAlpha(color, 0.11f), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP).also { spotShader[i] = it }
+    }
+
+    /**
+     * Holding the dot: a soft light gathers behind it as the rings bloom, warm at first, then in the colour
+     * of the ring the thumb is on. It rides the bloom's own spring and each ring's highlight, so nothing
+     * new runs, and it's gone when the rings are.
+     */
+    private fun drawSpot(c: Canvas) {
+        val b = bloom.value.coerceIn(0f, 1f)
+        if (b <= 0.01f || sBackdrop == 0 || placing) return
+        val rad = slotRadius * 1.5f * (0.55f + 0.45f * b)
+        var lit = 0f
+        for (i in 0 until rings) {
+            val hi = catHi[i].value.coerceIn(0f, 1f)
+            if (hi <= 0.01f) continue
+            unitShade(c, spotFor(i, Retro.RING[i]), ax, ay, rad, b * hi)
+            lit = max(lit, hi)
+        }
+        if (lit < 0.99f) unitShade(c, spotFor(Store.MAX_RINGS, Retro.blend(Retro.INK, Retro.RING[1], 0.5f)), ax, ay, rad, b * (1f - lit) * 0.6f)
+    }
+
     /** Draws a 1×1 radial [shader] as a circle of [rad] at (x, y). */
     private fun unitShade(c: Canvas, shader: Shader, x: Float, y: Float, rad: Float, alpha: Float) {
         if (alpha <= 0.01f) return
@@ -1808,6 +1840,11 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             canvas.drawColor(Retro.BG)
             drawBackdrop(canvas)
         }
+        // Film grain alone: the day's sunburst behind the clock (its rays turn while the dot is held).
+        if (sBackdrop == 1 && sFilm && !placing) {
+            val p = host.prefs
+            if (sunburst.draw(canvas, width, height, p.lastLat, p.lastLon, dragging && !snapshotting, now) && !snapshotting) moving = true
+        }
         if (drawWeatherGlass(canvas, now)) moving = true
         frameDt = dt
         piecesMoving = false
@@ -1826,6 +1863,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                 canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
             }
         }
+        drawSpot(canvas)
         drawRings(canvas, now)
         drawCategories(canvas)
         drawSlots(canvas)
@@ -1913,6 +1951,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     }
 
     private val vignettePaint = Paint()
+    private val sunburst = Sunburst(d)
     private var bgBlur = 0f
     private var blurApplied = -1f
     private var blurNode: android.graphics.RenderNode? = null
@@ -3289,7 +3328,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             c.drawRoundRect(r, rad, rad, fill)
             ensureGrain()
             frostGrain.shader = grainPaint.shader
-            frostGrain.alpha = (34 * a).toInt().coerceIn(0, 255)
+            frostGrain.alpha = (Glass.GRAIN * a).toInt().coerceIn(0, 255)
             c.drawRoundRect(r, rad, rad, frostGrain)
             fill.color = Retro.withAlpha(Retro.INK, 0.05f * a)
             c.drawRoundRect(r, rad, rad, fill)
@@ -3323,7 +3362,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             c.drawPath(path, fill)
             ensureGrain()
             frostGrain.shader = grainPaint.shader
-            frostGrain.alpha = (34 * a).toInt().coerceIn(0, 255)
+            frostGrain.alpha = (Glass.GRAIN * a).toInt().coerceIn(0, 255)
             c.drawPath(path, frostGrain)
             fill.color = Retro.withAlpha(Retro.INK, 0.05f * a)
             c.drawPath(path, fill)
@@ -3946,12 +3985,10 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             fill.color = Retro.withAlpha(Retro.INK, a)
             c.drawCircle(mBarRect.left + mBarRect.width() * f, by, (if (mScrub) 8f else 5.5f) * d, fill)
             hintPaint.color = Retro.withAlpha(Retro.FAINT, a)
-            hintPaint.fontFeatureSettings = "tnum"
             c.drawText(mmss(pos), mBarRect.left, by + 22f * d, hintPaint)
             hintPaint.textAlign = Paint.Align.RIGHT
             c.drawText("−" + mmss(dur - pos), mBarRect.right, by + 22f * d, hintPaint)
             hintPaint.textAlign = Paint.Align.LEFT
-            hintPaint.fontFeatureSettings = null
         } else mBarRect.setEmpty()
         // Buttons: previous · play/pause · next, as glass beads
         val cy = top + h - 56f * d
