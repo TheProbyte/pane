@@ -125,7 +125,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         if (!::undoPill.isInitialized) return
         val name = t.label.ifBlank { "Timer" }
         if (t.running) {
-            undoPill.show("$name paused", Retro.RING[1], "CANCEL", 5000L) {
+            undoPill.show("$name paused", Retro.RING[1], "Cancel", 5000L) {
                 val now = chimeImpl.timers.firstOrNull { it.id == t.id } ?: t
                 if (chimeImpl.cancel(t.id)) timerCancelled(now)
             }
@@ -462,7 +462,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         Updater.loadNotes(store, now) { notes ->
             mainHandler.postDelayed({
                 if (notes.isEmpty()) undoPill.show("Updated to build $now", Retro.RING[1], "OK", 4000L) {}
-                else undoPill.show("Updated to build $now", Retro.RING[1], "WHAT'S NEW", 7000L) { showNotes(now, notes) }
+                else undoPill.show("Updated to build $now", Retro.RING[1], "What's new", 7000L) { showNotes(now, notes) }
             }, 700L)
         }
     }
@@ -489,7 +489,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     /** Found in the background (not updating by itself): a one-tap pill on the home screen. */
     private fun offerUpdate(f: Updater.Found) {
         if (!::undoPill.isInitialized || setup.isShowing) return
-        undoPill.show("Build ${f.build} is ready", Retro.RING[1], "UPDATE", 9000L) {
+        undoPill.show("Build ${f.build} is ready", Retro.RING[1], "Update", 9000L) {
             Updater.update(this, f) { m -> toast(m) }
         }
     }
@@ -1600,7 +1600,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         val now = System.currentTimeMillis()
         if (lastPortraitNudge != 0L && now - lastPortraitNudge < 3L * 3600_000L) return
         lastPortraitNudge = now
-        undoPill.show("No portrait yet today", Retro.RING[1], "TAKE IT", 9000L) { openPortrait() }
+        undoPill.show("No portrait yet today", Retro.RING[1], "Take it", 9000L) { openPortrait() }
     }
 
     override fun openGlucoseApp() {

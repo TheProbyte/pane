@@ -41,7 +41,7 @@ class ScratchPad(
     private val store: Store,
     /** The home screen as it looks now, in screen coordinates (blurred into the glass). */
     private val drawHome: (Canvas) -> Unit,
-    /** "Saved to Notes" and the like, on the home screen's pill, with its action ("OPEN", "UNDO") and what it does. */
+    /** "Saved to Notes" and the like, on the home screen's pill, with its action ("Open", "Undo") and what it does. */
     private val say: (String, String, (() -> Unit)?) -> Unit,
 ) : FrameLayout(ctx) {
 
@@ -208,7 +208,7 @@ class ScratchPad(
                 words.visibility = GONE
                 store.scratch = ""
                 tell = {
-                    say("Saved to Notes", "OPEN") {
+                    say("Saved to Notes", "Open") {
                         // Straight to Notes, where the new note is at the top.
                         try {
                             context.packageManager.getLaunchIntentForPackage(NOTES)?.let { context.startActivity(it) }
@@ -295,6 +295,7 @@ class ScratchPad(
     private var shadersFor = -1
 
     private fun refreshGlass() {
+        if (HomeBackdrop.soft) { behindOk = false; invalidate(); return }
         val dm = HomeBackdrop.screenSize(context)
         val w = max(1, dm.first)
         val h = max(1, dm.second)
@@ -848,7 +849,7 @@ class ScratchPad(
         showOptions(false)
         if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         invalidate()
-        say("Page cleared", "UNDO") {
+        say("Page cleared", "Undo") {
             if (isOpen && steps.remove(step)) undo(step)
         }
     }

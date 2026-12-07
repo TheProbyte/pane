@@ -388,6 +388,9 @@ object SearchSmarts {
  */
 object HomeBackdrop {
 
+    /** Screenshots on an emulator with no graphics card: live blurs are left out (they stop it). */
+    @Volatile var soft = false
+
     private var grain: Bitmap? = null
 
     /** The same grain every time (fixed seed), so the wallpaper and the live screen line up. */
