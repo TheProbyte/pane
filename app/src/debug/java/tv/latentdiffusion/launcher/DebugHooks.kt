@@ -33,9 +33,37 @@ object DebugHooks {
         closeAll(a)
         fill(a)
         val photo = !shot.startsWith("grain")
+        // The emulator draws without a graphics card: a live full-screen blur stops it.
+        HomeBackdrop.soft = true
+        // Grain alone: the sunburst at a chosen time of day (minutes after midnight).
+        Sunburst.pinned = when (shot) {
+            "grain_dawn" -> 6f * 60f + 40f
+            "grain", "grain_hold", "grain_hold_ring" -> 12f * 60f + 30f
+            "grain_sunset" -> 17f * 60f + 20f
+            "grain_night" -> 23f * 60f
+            else -> -1f
+        }
+        s.filmStock = true
+        CalendarPage.demo = plans()
         backdrop(a, photo)
         a.arc.postDelayed({ go(a, shot) }, 700L)
         return true
+    }
+
+    /** Made-up plans for the calendar's picture: a few this month, a few in April. */
+    private fun plans(): Map<java.time.LocalDate, List<CalendarPage.Ev>> {
+        val out = HashMap<java.time.LocalDate, List<CalendarPage.Ev>>()
+        val names = arrayOf("Dentist", "Lunch with Sam", "Flight", "Book club", "Run")
+        for (m in arrayOf(java.time.YearMonth.now(), java.time.YearMonth.now().withMonth(4))) {
+            for ((k, day) in intArrayOf(3, 9, 10, 16, 22, 27).withIndex()) {
+                val date = m.atDay(day)
+                val at = date.atTime(9 + k, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                out[date] = List(1 + k % 2) { n ->
+                    CalendarPage.Ev(100L + k * 2 + n, names[(k + n) % names.size], at, at + 3_600_000L, false, null, Retro.RETRO_RING[(k + n * 2) % 5])
+                }
+            }
+        }
+        return out
     }
 
     private fun closeAll(a: MainActivity) {
@@ -129,12 +157,16 @@ object DebugHooks {
 
     private fun go(a: MainActivity, shot: String) {
         when (shot) {
-            "home", "grain" -> {}
+            "home", "grain", "grain_dawn", "grain_sunset", "grain_night" -> {}
             "hold", "grain_hold" -> hold(a, 0f)
             "hold_ring", "grain_hold_ring" -> hold(a, 120f)
             "search" -> a.openSearch()
             "settings" -> a.openSettings()
             "calendar" -> { a.calendarDrag(0f, true, 0f); a.calendar.open() }
+            "calendar_april" -> {
+                a.calendarDrag(0f, true, 0f); a.calendar.open()
+                a.calendar.postDelayed({ a.calendar.debugMonth(java.time.YearMonth.now().withMonth(4)) }, 900L)
+            }
             "menu" -> a.arc.openHomeMenuAt(a.arc.width * 0.5f, a.arc.height * 0.4f)
             "undo" -> a.undoPill.show("Removed Camera", Retro.RING[1]) {}
             "look" -> a.openLookEditor()
