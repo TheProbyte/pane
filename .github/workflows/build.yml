@@ -78,7 +78,15 @@ jobs:
           {
             echo "## What's new"
             if [ -n "$prev" ]; then range="$prev..HEAD"; else range="-1"; fi
-            git log --no-merges --pretty='- %s' $range | head -40
+            # A change's own list (lines starting "- " under its title) when it has one, else its title.
+            git log --no-merges --format='%x1e%s%x1f%b' $range | python3 -c '
+          import sys
+          for c in sys.stdin.read().split("\x1e"):
+              if not c.strip(): continue
+              subj, _, body = c.partition("\x1f")
+              items = [l.strip() for l in body.splitlines() if l.strip().startswith("- ")]
+              print("\n".join(items) if items else "- " + subj.strip())
+          ' | head -40
             echo
             echo "## Install"
             echo "Tap the .apk below to download and install. It installs over the previous version and keeps your setup."
