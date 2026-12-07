@@ -320,7 +320,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         root.addView(iconMenu, FrameLayout.LayoutParams(match, match))
         tour = Tour(this, store) { sheet.glassSource?.invoke() }
         root.addView(tour, FrameLayout.LayoutParams(match, match))
-        scratch = ScratchPad(this, store, { sheet.glassSource?.invoke() }) { msg ->
+        scratch = ScratchPad(this, store, { c -> drawHomeForGlass(c) }) { msg ->
             if (::undoPill.isInitialized) undoPill.show(msg, Retro.RING[1], "OK", 2500L) {}
         }
         root.addView(scratch, FrameLayout.LayoutParams(match, match))

@@ -4486,14 +4486,18 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             fill.color = Retro.withAlpha(col, a)
             c.drawCircle(ax + rr * kotlin.math.cos(ang).toFloat(), ay + rr * kotlin.math.sin(ang).toFloat(), 3.2f * d, fill)
         }
-        // The time, inside the dot, in the clock's font, made to fit.
+        // The time, inside the dot, in the clock's font, made to fit; only while the whole dot is on screen
+        // (half a dot would cut it off, so then the ring alone says how long is left).
+        val inside = minOf(ax - r, width - ax - r, ay - r, height - ay - r)
+        val textA = ((inside + 2f * d) / (8f * d)).coerceIn(0f, 1f)
+        if (textA <= 0.01f) return
         val label = if (t.ringing) "Done" else ChimeLink.clock(left)
         timerPaint.typeface = Fonts.clock(host.prefs.clockFont)
         timerPaint.textSize = 17f * d
         val fit = r * 1.55f
         val tw = timerPaint.measureText(label)
         if (tw > fit) timerPaint.textSize *= fit / tw
-        timerPaint.color = Retro.withAlpha(if (glassOn) Retro.INK else Retro.BG, (if (t.running || t.ringing) 0.95f else 0.55f) * a * pulse)
+        timerPaint.color = Retro.withAlpha(if (glassOn) Retro.INK else Retro.BG, (if (t.running || t.ringing) 0.95f else 0.55f) * a * pulse * textA)
         c.drawText(label, ax, ay + timerPaint.textSize * 0.35f, timerPaint)
     }
 
