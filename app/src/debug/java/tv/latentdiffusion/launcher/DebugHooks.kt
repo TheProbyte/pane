@@ -19,6 +19,9 @@ import java.io.File
  * the phone. Nothing here asks the internet for anything: updates are switched off and the photo is drawn.
  */
 object DebugHooks {
+    /** On an emulator (no graphics card), live blurs are left out: they stop it. A debug build on a phone keeps them. */
+    val soft: Boolean = android.os.Build.HARDWARE.let { it == "ranchu" || it == "goldfish" }
+
     /** True when the intent was a screenshot request (and has been dealt with). */
     fun handle(a: MainActivity, i: Intent?): Boolean {
         val shot = i?.getStringExtra("shot") ?: return false
@@ -33,8 +36,6 @@ object DebugHooks {
         closeAll(a)
         fill(a)
         val photo = !shot.startsWith("grain")
-        // The emulator draws without a graphics card: a live full-screen blur stops it.
-        HomeBackdrop.soft = true
         // Grain alone: the sunburst at a chosen time of day (minutes after midnight).
         Sunburst.pinned = when (shot) {
             "grain_dawn" -> 6f * 60f + 40f

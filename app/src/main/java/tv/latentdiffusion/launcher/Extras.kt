@@ -389,7 +389,7 @@ object SearchSmarts {
 object HomeBackdrop {
 
     /** Screenshots on an emulator with no graphics card: live blurs are left out (they stop it). */
-    @Volatile var soft = false
+    val soft: Boolean get() = DebugHooks.soft
 
     private var grain: Bitmap? = null
 

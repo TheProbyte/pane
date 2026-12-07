@@ -211,7 +211,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         }
         // Soft focus that sharpens (everything Bloom draws: the pieces, the dot, the photo when it's ours).
         val blur = 26f * d * (1f - smooth(0.05f, 0.75f, t))
-        setRenderEffect(if (blur > 0.5f) android.graphics.RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP) else null)
+        setRenderEffect(if (blur > 0.5f && !HomeBackdrop.soft) android.graphics.RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP) else null)
         val w = width.toFloat()
         val h = height.toFloat()
         // The milky cream of a fresh print.
@@ -1925,7 +1925,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                 pc.restore()
                 if (node != null) {
                     node.endRecording()
-                    if (abs(bgBlur - blurApplied) > 0.25f) {
+                    if (abs(bgBlur - blurApplied) > 0.25f && !HomeBackdrop.soft) {
                         node.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(bgBlur, bgBlur, Shader.TileMode.CLAMP))
                         blurApplied = bgBlur
                     }
