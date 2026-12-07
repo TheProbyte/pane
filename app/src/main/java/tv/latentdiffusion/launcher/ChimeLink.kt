@@ -66,12 +66,24 @@ class ChimeLink(private val ctx: Context, private val onChange: () -> Unit) {
 
     /** Starts a timer in Chime without opening it; false if Chime isn't there (or too old to take it). */
     fun startTimer(seconds: Int, label: String = ""): Boolean = installed && call("start", seconds.toString(), Bundle().apply { putString("label", label) })
+    /**
+     * Opens Chime straight to its weather, which asks for the weather again as it opens. False if Chime isn't there
+     * (or is too old to know it), so the caller can open Chime plainly. [noAnimation]: Pane's own opening covered it.
+     */
+    fun openWeather(noAnimation: Boolean): Boolean = installed && try {
+        var flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+        if (noAnimation) flags = flags or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION
+        ctx.startActivity(android.content.Intent(ACTION_WEATHER).setPackage(PKG).addFlags(flags))
+        true
+    } catch (e: Exception) { false }
+
     fun toggle(id: Long) = call("toggle", id.toString())
     fun cancel(id: Long) = call("cancel", id.toString())
 
     companion object {
         const val PKG = "com.theprobyte.clock"
         const val AUTHORITY = "com.theprobyte.clock.pane"
+        private const val ACTION_WEATHER = "com.theprobyte.clock.SHOW_WEATHER"
         val URI: Uri = Uri.parse("content://$AUTHORITY/timers")
 
         /** "4:32", "1:05:00", "0:09". */

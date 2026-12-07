@@ -1567,7 +1567,14 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     override fun openWeather() {
         val app = repo.get(store.weatherApp)
-        if (app != null) openApp(app, Rect()) else pickWeatherApp()
+        if (app == null) { pickWeatherApp(); return }
+        // Chime as the weather app: straight to its weather, which asks again as it opens.
+        if (!app.isWeb && !app.isShortcut && app.component.packageName == ChimeLink.PKG && chimeImpl.openWeather(store.openAnim != 3)) {
+            store.pushRecent(app.key)
+            store.bumpLaunch(app.key)
+            return
+        }
+        openApp(app, Rect())
     }
 
     override fun portraitToday(): DailyPortrait.Today? = if (::portrait.isInitialized) portrait.today else null
