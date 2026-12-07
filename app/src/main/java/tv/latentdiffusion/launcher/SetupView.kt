@@ -1039,12 +1039,14 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             get = { store.bdGrain.coerceIn(0, 3) }) { v -> store.bdGrain = v; actions.lookChanged(false) }
         val rain = switchRow("Weather on the glass", { "Rain, fog and sunset glow on your photo" }, "rain drops fog sunset weather glass",
             get = { store.weatherGlass }, set = { store.weatherGlass = it })
+        val day = switchRow("Follows the day", { "Crisp mornings, a warm glow near sunset, deep and soft at night" },
+            "film stock day night morning sunset warm time of day tint", get = { store.filmStock }) { v -> store.filmStock = v; actions.lookChanged(false) }
         val behind = switchRow("Clock behind the subject", { "The clock tucks behind whoever's in your photo" }, "subject person depth clock behind",
             get = { store.clockBehind }) { v -> store.clockBehind = v; actions.clockBehindChanged() }
         val develop = switchRow("Develop in the morning", { "The first unlock each day, home develops like a Polaroid" },
             "polaroid develop morning fade unlock instant film", get = { store.developMorning }, set = { store.developMorning = it })
         linkRow({ "See it develop" }, null, "preview polaroid develop") { actions.previewDevelop() }
-        photoRows = listOf(change, album, every, order, live, rain, behind)
+        photoRows = listOf(change, album, every, order, live, rain, day, behind)
         linkRow({ if (actions.liveWallpaperOn()) "Smooth home wallpaper: on" else "Turn on the smooth home wallpaper" },
             { "No zoom when you swipe home" }, "live wallpaper zoom smooth") { actions.setupLiveWallpaper(report()) }
         group("LETTERS")
@@ -1140,6 +1142,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             if (!v) store.doubleTapLock = false else { store.doubleTapLock = true; actions.requestLock(report()) }
         }
         switchRow("Double-tap the dot for the last app", null, "recent previous switch", get = { store.doubleTapDot }, set = { store.doubleTapDot = it })
+        switchRow("Swipe left for the scratchpad", { "Quick words that go into Notes when you close it" }, "scratchpad notes jot swipe left",
+            get = { store.scratchOn }, set = { store.scratchOn = it })
         linkRow({ "Show the tour again" }, { "A quick walk through the dot, search, swipes and the menu" }, "tutorial help guide onboarding how") { actions.showTour() }
         pillRow("Search's app row", listOf("Left to right", "Right to left"), "recents search drawer order reverse direction right to left",
             sub = { if (store.recentsRight) "The newest recent app and the best match sit on the right" else "The newest recent app and the best match sit on the left" },

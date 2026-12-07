@@ -555,6 +555,12 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
     }
 
     private fun startTimer(secs: Int) {
+        // Chime takes it quietly (and the ring round the dot shows it); otherwise the phone's clock app.
+        if (ChimeLink(context) {}.startTimer(secs)) {
+            android.widget.Toast.makeText(context, "Timer set: ${SearchSmarts.describeSeconds(secs)}", android.widget.Toast.LENGTH_SHORT).show()
+            hide()
+            return
+        }
         val i = Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
             .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, secs)
             .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)

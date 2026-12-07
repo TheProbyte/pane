@@ -44,7 +44,11 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
             val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
             val chg = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
             // This fires for every small voltage or temperature change; only redraw when what we show changes.
+            batteryTemp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
             if (pct == batteryPct && chg == charging) return
+            // Remember when it came off the charger (and at what level), for the battery card's estimate.
+            if (batteryPct >= 0 && charging && !chg) { store.batUnplugAt = System.currentTimeMillis(); store.batUnplugPct = pct }
+            if (chg) store.batUnplugAt = 0L
             batteryPct = pct
             charging = chg
             batteryText = "$pct%"
@@ -292,6 +296,30 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
     }
     fun next() { controller?.transportControls?.skipToNext() }
+
+    /** Where the track is now, ms (worked out from the player's last report); -1 if unknown. */
+    fun position(): Long {
+        val s = controller?.playbackState ?: return -1L
+        if (s.position < 0) return -1L
+        var p = s.position
+        if (s.state == PlaybackState.STATE_PLAYING && s.lastPositionUpdateTime > 0) {
+            p += ((android.os.SystemClock.elapsedRealtime() - s.lastPositionUpdateTime) * s.playbackSpeed).toLong()
+        }
+        val dur = duration()
+        return if (dur > 0) p.coerceIn(0L, dur) else p
+    }
+    fun duration(): Long = controller?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 } ?: -1L
+    val canSeek: Boolean get() = ((controller?.playbackState?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO) != 0L && duration() > 0
+    fun seekTo(ms: Long) { controller?.transportControls?.seekTo(ms) }
+
+    /** Battery temperature in tenths of a °C, or Int.MIN_VALUE. */
+    var batteryTemp = Int.MIN_VALUE
+        private set
+
+    /** Charging: about how long until full, ms (Android's own estimate), or -1. */
+    fun chargeTimeLeft(): Long = try {
+        (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).computeChargeTimeRemaining()
+    } catch (e: Exception) { -1L }
     fun previous() { controller?.transportControls?.skipToPrevious() }
     val hasPlayer get() = controller != null
 

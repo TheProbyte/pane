@@ -81,6 +81,12 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         fun backdropBlurred(): Bitmap?
         val glance: Glance
         val glucose: Glucose
+        /** Chime's timers, for the ring round the dot. */
+        val chime: ChimeLink
+        /** Swipe left: the scratchpad. */
+        fun openScratch()
+        /** A timer cancelled from the dot: the pill, with Undo. */
+        fun timerCancelled(t: ChimeLink.T)
         fun openGlucoseApp()
         /** Today's Daily Portrait status, and opening its camera. */
         fun portraitToday(): DailyPortrait.Today?
@@ -308,6 +314,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         sDoubleTapLock = p.doubleTapLock
         sDoubleTapDot = p.doubleTapDot
         sSwipeDown = p.swipeDownShade
+        sScratch = p.scratchOn
+        if (sFilm != p.filmStock) { sFilm = p.filmStock; filmAt = 0L }
         sShowWeather = p.showWeather
         sShowBattery = p.showBattery
         sShowMusic = p.showMusic
@@ -478,6 +486,34 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     private var wCardTop = 0f
     private var wCardPivot = 0f
     private var weatherHold = false
+    // Hold the battery: how long until it's full, or since it came off the charger and about how long is left.
+    private var bCardOpen = false
+    private val bCardP = Spring(0f, 380f, 0.8f)
+    private val bCardRect = RectF()
+    private var bCardTop = 0f
+    private var bCardPivot = 0f
+    private var batteryHold = false
+    private val batteryRect = RectF()
+    private var sScratch = true
+    private var sFilm = true
+    // The music card's scrub line: drag along it to move through the track.
+    private var mScrub = false
+    private var mScrubFrac = 0f
+    private val mBarRect = RectF()
+    // A Chime timer as a ring round the dot: its time above it; tap it to pause or go on, hold it to cancel.
+    private val timerRect = RectF()
+    private var timerShown = false
+    private var tDown = false
+    private var tHeld = false
+    private var tDownX = 0f
+    private var tDownY = 0f
+    private val timerHold = Runnable {
+        if (!tDown) return@Runnable
+        tHeld = true
+        val t = host.chime.shown() ?: return@Runnable
+        buzz(LONG)
+        if (host.chime.cancel(t.id)) host.timerCancelled(t)
+    }
     // Flick down from the dot: camera.
     private var armCamera = false
 
@@ -612,6 +648,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                 glucoseHold -> openGlucoseCard()
                 musicHold -> openMusicCard()
                 weatherHold -> openWeatherCard()
+                batteryHold -> openBatteryCard()
                 else -> {
                     // The home menu springs out of your finger; keep holding and slide to pick.
                     bgTracking = false
@@ -805,6 +842,11 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) { closeWeatherCard(); swallow = true }
             return true
         }
+        if (bCardOpen) {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) { closeBatteryCard(); swallow = true }
+            return true
+        }
+        if (timerTouch(e)) return true
         if (swallow) {
             // The rest of a tap that only closed the app menu: ignore it entirely.
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
@@ -854,7 +896,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                     bgDownX = e.x
                     bgDownY = e.y
                     bgDownTime = now
-                    glucoseHold = false; musicHold = false; weatherHold = false
+                    glucoseHold = false; musicHold = false; weatherHold = false; batteryHold = false
                     postDelayed(bgRunnable, 600L)
                     return true
                 }
@@ -869,7 +911,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                 glucoseHold = sGlucoseOn && topFade.value < 0.05f && glucoseRect.contains(e.x, e.y)
                 musicHold = !glucoseHold && topFade.value < 0.05f && musicRect.contains(e.x, e.y) && host.glance.hasPlayer
                 weatherHold = !glucoseHold && !musicHold && topFade.value < 0.05f && weatherRect.contains(e.x, e.y)
-                postDelayed(bgRunnable, if (glucoseHold || musicHold || weatherHold) 420L else 600L)
+                batteryHold = !glucoseHold && !musicHold && !weatherHold && topFade.value < 0.05f && batteryRect.contains(e.x, e.y)
+                postDelayed(bgRunnable, if (glucoseHold || musicHold || weatherHold || batteryHold) 420L else 600L)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -896,6 +939,13 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                         calLastT = SystemClock.uptimeMillis()
                         calVx = 0f
                         host.calendarDrag(0f, true, e.x)
+                        return true
+                    }
+                    if (!bgSwiped && sScratch && dx < -40f * d && -dx > abs(dy) * 1.4f) {
+                        // Swipe left: the scratchpad slides in.
+                        bgSwiped = true
+                        buzz(TICK)
+                        host.openScratch()
                         return true
                     }
                     if (!bgSwiped && abs(dy) > 64f * d && abs(dx) < abs(dy) * 0.8f) {
@@ -1469,7 +1519,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
 
     /** Back home (or the screen just turned on): the dot settles and the quick apps pop out one by one. */
     fun arrive() {
-        if (dragging || revealing || placing || menuOpen || folder != null || gCardOpen || mCardOpen || wCardOpen) return
+        if (dragging || revealing || placing || menuOpen || folder != null || gCardOpen || mCardOpen || wCardOpen || bCardOpen) return
         val now = SystemClock.uptimeMillis()
         puckArrive.snap(0.55f)
         puckArrive.to(1f, 0L, now)
@@ -1500,6 +1550,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         if (gCardOpen) closeGlucoseCard()
         if (mCardOpen) closeMusicCard()
         if (wCardOpen) closeWeatherCard()
+        if (bCardOpen) closeBatteryCard()
         if (placing) stopPlacing()
         if (menuOpen) closeMenu()
         if (homeMenu.isOpen) homeMenu.close()
@@ -1697,6 +1748,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         moving = gCardP.step(dt, now) or moving
         moving = mCardP.step(dt, now) or moving
         moving = wCardP.step(dt, now) or moving
+        moving = bCardP.step(dt, now) or moving
         for (q in folderSelS) moving = q.step(dt, now) or moving
         for (q in quickPressS) moving = q.step(dt, now) or moving
         for (q in arriveS) moving = q.step(dt, now) or moving
@@ -1763,6 +1815,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         drawGlucoseCard(canvas)
         drawMusicCard(canvas)
         drawWeatherCard(canvas)
+        drawBatteryCard(canvas)
         if (drawReveal(canvas, now)) moving = true
         if (drawDevelop(canvas, now)) moving = true
         // Keep going while the hold ring fills, a bubble wobbles, the clock rolls or light sweeps the band.
@@ -1781,6 +1834,9 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             if (weatherGlass.raining && sWeatherGlass && sBackdrop == 2) postDelayed(rainWake, weatherGlass.msUntilNext(now))
             // An urgent low pulses gently; a calmer redraw rate is plenty for that.
             if (urgentShown) postInvalidateDelayed(40L)
+            // A timer's ring ticks down once a second; the music card's line moves while it plays.
+            else if (mCardOpen && host.glance.playing) postInvalidateDelayed(250L)
+            else if (timerShown) postInvalidateDelayed(1000L - System.currentTimeMillis() % 1000L + 15L)
         }
     }
 
@@ -1815,8 +1871,10 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                     c.drawRenderNode(node)
                 }
                 val lk = HomeBackdrop.look
+                film()
                 fill.color = Retro.withAlpha(Retro.BG, lk.dim)
                 c.drawRect(0f, 0f, vw, vh, fill)
+                drawFilm(c, null)
                 if (lk.vignette) {
                     ensureGrain()
                     c.drawRect(0f, 0f, vw, vh, vignettePaint)
@@ -1824,7 +1882,11 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             }
         }
         ensureGrain()
+        film()
+        val baseGrain = HomeBackdrop.look.grain
+        grainPaint.alpha = (baseGrain * filmGrain).toInt().coerceIn(0, 255)
         if (grainPaint.alpha > 0) c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), grainPaint)
+        grainPaint.alpha = baseGrain
     }
 
     private val vignettePaint = Paint()
@@ -1989,9 +2051,9 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val arr = topArrive.value.coerceIn(0f, 1f)
         val a = (1f - topFade.value.coerceIn(0f, 1f)) * (1f - folderP.value.coerceIn(0f, 1f)) *
             (1f - 0.6f * gCardP.value.coerceIn(0f, 1f)) * (1f - 0.6f * mCardP.value.coerceIn(0f, 1f)) *
-            (1f - 0.6f * wCardP.value.coerceIn(0f, 1f)) * arr
+            (1f - 0.6f * wCardP.value.coerceIn(0f, 1f)) * (1f - 0.6f * bCardP.value.coerceIn(0f, 1f)) * arr
         if (a <= 0.01f) {
-            clockRect.setEmpty(); dateRect.setEmpty(); weatherRect.setEmpty(); musicRect.setEmpty(); glucoseRect.setEmpty(); verseRect.setEmpty()
+            clockRect.setEmpty(); dateRect.setEmpty(); weatherRect.setEmpty(); musicRect.setEmpty(); glucoseRect.setEmpty(); verseRect.setEmpty(); batteryRect.setEmpty()
             countdownRect.setEmpty()
             syncWidgets(0f)
             return
@@ -2411,13 +2473,14 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         if (!pieces.rectOf(HomeWidgets.WEATHER, weatherRect) && !pieces.rectOf(HomeWidgets.WEATHER_DETAIL, weatherRect)) weatherRect.setEmpty()
         if (!pieces.rectOf(HomeWidgets.GLUCOSE, glucoseRect) && !pieces.rectOf(HomeWidgets.GLUCOSE_GRAPH, glucoseRect)) glucoseRect.setEmpty()
         if (!pieces.rectOf(HomeWidgets.VERSE, verseRect)) verseRect.setEmpty()
+        if (!pieces.rectOf(HomeWidgets.BATTERY, batteryRect)) batteryRect.setEmpty()
         if (!pieces.rectOf(HomeWidgets.MUSIC, musicRect) && !pieces.rectOf(HomeWidgets.NOW, musicRect, true) &&
             !pieces.rectOf(HomeWidgets.PLAYER, musicRect)) musicRect.setEmpty()
         if (!pieces.rectOf(HomeWidgets.COUNTDOWN, countdownRect) && !pieces.rectOf(HomeWidgets.NOW, countdownRect, false)) countdownRect.setEmpty()
         countdownDay = host.countdown()?.day
         textBottom = pieces.bottomOfTop()
         // Real widgets sit above everything drawn here, so they get out of the way of menus and cards.
-        val cover = maxOf(gCardP.value, mCardP.value, wCardP.value, menuP.value, homeMenu.amount).coerceIn(0f, 1f)
+        val cover = maxOf(gCardP.value, mCardP.value, wCardP.value, bCardP.value, menuP.value, homeMenu.amount).coerceIn(0f, 1f)
         syncWidgets(a * (1f - cover))
     }
 
@@ -2629,13 +2692,17 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val shift = -14f * d * (1f - a) + 8f * d * (1f - arr)
         val y0 = subjTop - shift
         subjPaint.alpha = (255 * za).toInt()
-        if (shade > 0.01f) {
-            // The shade behind the text covers the subject the same as everything around it.
+        val filmOn = sFilm && (filmMorning > 0.01f || filmWarm > 0.01f || filmNight > 0.01f)
+        if (shade > 0.01f || filmOn) {
+            // The shade behind the text (and the day's tint) cover the subject the same as everything around it.
             val sc = c.saveLayer(0f, y0, width.toFloat(), y0 + layer.height, null)
             c.drawBitmap(layer, 0f, y0, subjPaint)
-            shadePaint.xfermode = srcAtop
-            drawTextShade(c, shade)
-            shadePaint.xfermode = null
+            if (filmOn) drawFilm(c, srcAtop)
+            if (shade > 0.01f) {
+                shadePaint.xfermode = srcAtop
+                drawTextShade(c, shade)
+                shadePaint.xfermode = null
+            }
             c.restoreToCount(sc)
         } else {
             c.drawBitmap(layer, 0f, y0, subjPaint)
@@ -3752,10 +3819,30 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                     swallow = true
                     return
                 }
+                // On the line: scrub.
+                if (k < 0 && !mBarRect.isEmpty && e.y > mBarRect.top - 18f * d && e.y < mBarRect.bottom + 18f * d) {
+                    mScrub = true
+                    mScrubFrac = ((e.x - mBarRect.left) / mBarRect.width()).coerceIn(0f, 1f)
+                    buzz(TICK)
+                    invalidate()
+                    return
+                }
                 mDown = k
                 invalidate()
             }
+            MotionEvent.ACTION_MOVE -> if (mScrub) {
+                mScrubFrac = ((e.x - mBarRect.left) / mBarRect.width()).coerceIn(0f, 1f)
+                invalidate()
+            }
             MotionEvent.ACTION_UP -> {
+                if (mScrub) {
+                    mScrub = false
+                    val dur = host.glance.duration()
+                    if (dur > 0) host.glance.seekTo((dur * mScrubFrac).toLong())
+                    buzz(TICK)
+                    invalidate()
+                    return
+                }
                 val k = hit(e.x, e.y)
                 if (k >= 0 && k == mDown) {
                     buzz(TICK)
@@ -3765,8 +3852,14 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                 mDown = -1
                 invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> { mDown = -1; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { mDown = -1; mScrub = false; invalidate() }
         }
+    }
+
+    private fun mmss(ms: Long): String {
+        val s = (ms / 1000).coerceAtLeast(0)
+        return if (s >= 3600) String.format(java.util.Locale.US, "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+        else String.format(java.util.Locale.US, "%d:%02d", s / 60, s % 60)
     }
 
     /** Hold what's playing: the track on a glass card with previous, play/pause and next. */
@@ -3780,7 +3873,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val left = padX - 14f * d
         val right = width - padX + 14f * d
         val top = mCardTop
-        val h = 196f * d
+        val seek = g.canSeek
+        val h = (if (seek) 236f else 196f) * d
         mCardRect.set(left, top, right, top + h)
         c.save()
         val sc = 0.9f + 0.1f * p
@@ -3797,6 +3891,27 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val artist = ell(g.trackArtist ?: "", datePaint, mCardRect.width() - 40f * d)
         c.drawText(artist, left + 20f * d, top + 82f * d, datePaint)
         datePaint.textSize = 16f * d
+        // Where the track is: drag along the line to move through it.
+        if (seek) {
+            val dur = g.duration()
+            val pos = if (mScrub) (dur * mScrubFrac).toLong() else g.position()
+            val f = if (dur > 0 && pos >= 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+            val by = top + 112f * d
+            mBarRect.set(left + 20f * d, by - 2f * d, right - 20f * d, by + 2f * d)
+            fill.color = Retro.withAlpha(Retro.INK, 0.16f * a)
+            c.drawRoundRect(mBarRect, 2f * d, 2f * d, fill)
+            fill.color = Retro.withAlpha(Retro.RING[1], 0.9f * a)
+            c.drawRoundRect(mBarRect.left, mBarRect.top, mBarRect.left + mBarRect.width() * f, mBarRect.bottom, 2f * d, 2f * d, fill)
+            fill.color = Retro.withAlpha(Retro.INK, a)
+            c.drawCircle(mBarRect.left + mBarRect.width() * f, by, (if (mScrub) 8f else 5.5f) * d, fill)
+            hintPaint.color = Retro.withAlpha(Retro.FAINT, a)
+            hintPaint.fontFeatureSettings = "tnum"
+            c.drawText(mmss(pos), mBarRect.left, by + 22f * d, hintPaint)
+            hintPaint.textAlign = Paint.Align.RIGHT
+            c.drawText("−" + mmss(dur - pos), mBarRect.right, by + 22f * d, hintPaint)
+            hintPaint.textAlign = Paint.Align.LEFT
+            hintPaint.fontFeatureSettings = null
+        } else mBarRect.setEmpty()
         // Buttons: previous · play/pause · next, as glass beads
         val cy = top + h - 56f * d
         val cx = mCardRect.centerX()
@@ -3848,6 +3963,162 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             }
         }
         c.drawPath(glyphPath, fill)
+    }
+
+    // ---------------------------------------------------------------- battery card
+
+    private fun openBatteryCard() {
+        bCardTop = (if (batteryRect.isEmpty) topY + 150f * d else batteryRect.bottom) + 16f * d
+        bCardPivot = if (batteryRect.isEmpty) width / 2f else batteryRect.centerX()
+        bCardOpen = true
+        bCardP.snap(0f)
+        bCardP.to(1f)
+        invalidate()
+    }
+
+    private fun closeBatteryCard() {
+        bCardOpen = false
+        bCardP.to(0f)
+        invalidate()
+    }
+
+    private fun span(ms: Long): String {
+        val m = (ms / 60_000L).coerceAtLeast(0)
+        return when {
+            m < 1 -> "under a minute"
+            m < 60 -> "$m min"
+            m % 60 == 0L || m >= 600 -> "${m / 60} h"
+            else -> "${m / 60} h ${m % 60} min"
+        }
+    }
+
+    /** Hold the battery: its level as a glass bar, and the story: until full, or since unplugged and what's left. */
+    private fun drawBatteryCard(c: Canvas) {
+        val p = bCardP.value
+        if (p <= 0.01f) return
+        val a = p.coerceIn(0f, 1f)
+        val g = host.glance
+        fill.color = Retro.withAlpha(Retro.BG, 0.4f * a)
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+        val left = padX - 14f * d
+        val right = width - padX + 14f * d
+        val top = bCardTop
+        val h = 196f * d
+        bCardRect.set(left, top, right, top + h)
+        c.save()
+        val sc = 0.9f + 0.1f * p
+        c.scale(sc, sc, bCardPivot, bCardRect.top)
+        drawGlassPanel(c, bCardRect, 26f * d, a)
+        val pct = g.batteryPct
+        hintPaint.color = Retro.withAlpha(Retro.DIM, a)
+        c.drawText(if (g.charging) "CHARGING" else "BATTERY", left + 20f * d, top + 30f * d, hintPaint)
+        if (g.batteryTemp != Int.MIN_VALUE) {
+            val cTemp = g.batteryTemp / 10f
+            val fTemp = cTemp * 9f / 5f + 32f
+            hintPaint.textAlign = Paint.Align.RIGHT
+            c.drawText(String.format(java.util.Locale.US, "%.0f°F · %.0f°C", fTemp, cTemp), right - 20f * d, top + 30f * d, hintPaint)
+            hintPaint.textAlign = Paint.Align.LEFT
+        }
+        catPaint.textAlign = Paint.Align.LEFT
+        catPaint.color = Retro.withAlpha(Retro.INK, a)
+        c.drawText(if (pct >= 0) "$pct%" else "–", left + 20f * d, top + 72f * d, catPaint)
+        // The level as a glass bar that fills as the card opens.
+        val bx0 = left + 20f * d
+        val bx1 = right - 20f * d
+        val by = top + 96f * d
+        fill.color = Retro.withAlpha(Retro.INK, 0.12f * a)
+        c.drawRoundRect(bx0, by, bx1, by + 12f * d, 6f * d, 6f * d, fill)
+        val f = (pct.coerceAtLeast(0) / 100f) * a
+        val col = when { g.charging -> Retro.RING[2]; pct in 0..15 -> Retro.RETRO_RING[0]; else -> Retro.RING[1] }
+        fill.color = Retro.withAlpha(col, 0.9f * a)
+        c.drawRoundRect(bx0, by, bx0 + (bx1 - bx0) * f, by + 12f * d, 6f * d, 6f * d, fill)
+        // The story in words.
+        val now = System.currentTimeMillis()
+        val lines = ArrayList<String>()
+        if (g.charging) {
+            val ms = g.chargeTimeLeft()
+            lines.add(when { pct >= 100 -> "Full"; ms > 0 -> "Full in about ${span(ms)}"; else -> "Charging" })
+        } else {
+            val at = host.prefs.batUnplugAt
+            val was = host.prefs.batUnplugPct
+            if (at > 0 && was >= 0 && now > at) {
+                lines.add("Unplugged ${span(now - at)} ago, at $was%")
+                val used = was - pct
+                val hours = (now - at) / 3_600_000f
+                if (used >= 3 && hours >= 0.33f) {
+                    val perHour = used / hours
+                    lines.add("About ${span((pct / perHour * 3_600_000f).toLong())} left at this pace (${String.format(java.util.Locale.US, "%.0f", perHour)}% an hour)")
+                } else lines.add("Keep using it a while for an estimate")
+            } else lines.add("Unplug it once to see how long it lasts")
+        }
+        datePaint.textSize = 15f * d
+        for ((k, line) in lines.withIndex()) {
+            datePaint.color = Retro.withAlpha(if (k == 0) Retro.INK else Retro.DIM, a)
+            c.drawText(ell(line, datePaint, bCardRect.width() - 40f * d), left + 20f * d, top + 140f * d + k * 24f * d, datePaint)
+        }
+        datePaint.textSize = 16f * d
+        c.restore()
+    }
+
+    // ---------------------------------------------------------------- film stock
+
+    /**
+     * The backdrop follows the day like film stock: crisper and a little lighter for the morning, a warm amber
+     * glow around sunset, deep and soft (low contrast, more grain) at night. Worked out once a minute.
+     */
+    private var filmAt = 0L
+    private var filmDim = 0f
+    private var filmMorning = 0f
+    private var filmWarm = 0f
+    private var filmNight = 0f
+    private var filmGrain = 1f
+
+    private fun film() {
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - filmAt < 60_000L) return
+        filmAt = nowMs
+        if (!sFilm) { filmDim = 0f; filmMorning = 0f; filmWarm = 0f; filmNight = 0f; filmGrain = 1f; return }
+        val p = host.prefs
+        val cal = java.util.Calendar.getInstance()
+        val (rise, set) = Night.sunTimes(p.lastLat, p.lastLon, cal)
+        val m = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60f + cal.get(java.util.Calendar.MINUTE)
+        fun ramp(a: Float, b: Float, x: Float) = ((x - a) / (b - a)).coerceIn(0f, 1f)
+        val morning = ramp(rise - 30f, rise + 30f, m) * (1f - ramp(rise + 120f, rise + 240f, m))
+        val golden = ramp(set - 120f, set - 30f, m) * (1f - ramp(set + 10f, set + 50f, m))
+        val night = max(ramp(set + 20f, set + 90f, m), 1f - ramp(rise - 90f, rise - 20f, m))
+        filmMorning = morning
+        filmDim = 0.1f * night
+        filmWarm = golden
+        filmNight = night
+        filmGrain = 1f - 0.25f * morning + 0.5f * night
+    }
+
+    /**
+     * The day's tint over the photo (after its own dim). All of it is laid on top, so the subject drawn over the
+     * clock gets exactly the same ([mode] SRC_ATOP there) and never stands out.
+     */
+    private fun drawFilm(c: Canvas, mode: android.graphics.PorterDuffXfermode?) {
+        if (!sFilm) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        fill.xfermode = mode
+        if (filmMorning > 0.01f) {
+            // Morning: a little lighter and crisper, a cool clean light.
+            fill.color = android.graphics.Color.argb((20 * filmMorning).toInt(), 240, 244, 248)
+            c.drawRect(0f, 0f, w, h, fill)
+        }
+        if (filmWarm > 0.01f) {
+            fill.color = android.graphics.Color.argb((38 * filmWarm).toInt(), 232, 150, 70)
+            c.drawRect(0f, 0f, w, h, fill)
+        }
+        if (filmNight > 0.01f) {
+            // Night: deeper, then the blacks lifted a touch toward a cool slate, so it's soft rather than harsh.
+            fill.color = Retro.withAlpha(Retro.BG, filmDim)
+            c.drawRect(0f, 0f, w, h, fill)
+            fill.color = android.graphics.Color.argb((22 * filmNight).toInt(), 110, 122, 145)
+            c.drawRect(0f, 0f, w, h, fill)
+        }
+        fill.xfermode = null
     }
 
     // ---------------------------------------------------------------- glucose card
@@ -4112,6 +4383,90 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             fill.color = if (cat >= 0) Retro.blend(Retro.INK, Retro.RING[cat], hi) else Retro.INK
             c.drawCircle(ax, ay, r, fill)
         }
+        drawTimerRing(c, r, b)
+    }
+
+    /**
+     * A Chime timer as a ring round the dot, draining as it runs (paused: still and dimmer; done: full and
+     * pulsing), with the time left above the dot. It steps aside while you hold the dot.
+     */
+    private fun drawTimerRing(c: Canvas, r: Float, bloomed: Float) {
+        val t = host.chime.shown()
+        timerShown = t != null
+        if (t == null) { timerRect.setEmpty(); return }
+        val a = (1f - bloomed) * puckArrive.value.coerceIn(0f, 1f)
+        if (a <= 0.01f) { timerRect.setEmpty(); return }
+        val left = t.remaining()
+        val frac = if (t.ringing || t.total <= 0) 1f else (left.toFloat() / t.total).coerceIn(0f, 1f)
+        val rr = r + 8f * d
+        val col = if (t.ringing || (t.running && left < 10_000L)) Retro.RETRO_RING[0] else Retro.RING[1]
+        val pulse = if (t.ringing) 0.6f + 0.4f * abs(((System.currentTimeMillis() % 1200L) / 600f) - 1f) else 1f
+        stroke.strokeWidth = 3f * d
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.color = Retro.withAlpha(Retro.INK, 0.14f * a)
+        c.drawCircle(ax, ay, rr, stroke)
+        stroke.color = Retro.withAlpha(col, (if (t.running || t.ringing) 0.95f else 0.55f) * a * pulse)
+        timerArc.set(ax - rr, ay - rr, ax + rr, ay + rr)
+        c.drawArc(timerArc, -90f, 360f * frac, false, stroke)
+        stroke.strokeCap = Paint.Cap.BUTT
+        if (frac in 0.01f..0.99f) {
+            val ang = Math.toRadians((-90.0 + 360.0 * frac))
+            fill.color = Retro.withAlpha(col, a)
+            c.drawCircle(ax + rr * kotlin.math.cos(ang).toFloat(), ay + rr * kotlin.math.sin(ang).toFloat(), 3.2f * d, fill)
+        }
+        // The time, above the dot (kept on screen).
+        val label = when {
+            t.ringing -> "Done"
+            t.running -> ChimeLink.clock(left)
+            else -> "${ChimeLink.clock(left)}  paused"
+        }
+        datePaint.textSize = 15f * d
+        datePaint.textAlign = Paint.Align.CENTER
+        datePaint.fontFeatureSettings = "tnum"
+        val tw = datePaint.measureText(label)
+        val lx = ax.coerceIn(tw / 2f + 16f * d, width - tw / 2f - 16f * d)
+        val ly = ay - rr - 14f * d
+        datePaint.color = Retro.withAlpha(Retro.INK, 0.92f * a * pulse)
+        c.drawText(label, lx, ly, datePaint)
+        datePaint.fontFeatureSettings = null
+        datePaint.textAlign = Paint.Align.LEFT
+        datePaint.textSize = 16f * d
+        timerRect.set(lx - tw / 2f - 14f * d, ly - 24f * d, lx + tw / 2f + 14f * d, ly + 10f * d)
+    }
+
+    private val timerArc = RectF()
+
+    /** The timer's time above the dot: tap to pause or go on (or stop one that's done), hold to cancel it. */
+    private fun timerTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (timerRect.isEmpty || !timerRect.contains(e.x, e.y) || dragging) return false
+                tDown = true; tHeld = false; tDownX = e.x; tDownY = e.y
+                postDelayed(timerHold, 550L)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!tDown) return false
+                if (hypot(e.x - tDownX, e.y - tDownY) > 14f * d) { tDown = false; removeCallbacks(timerHold) }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!tDown && !tHeld) return false
+                removeCallbacks(timerHold)
+                val wasTap = tDown && !tHeld && e.actionMasked == MotionEvent.ACTION_UP
+                tDown = false
+                tHeld = false
+                if (wasTap) {
+                    val t = host.chime.shown()
+                    if (t != null) {
+                        buzz(TICK)
+                        if (t.ringing) host.chime.cancel(t.id) else host.chime.toggle(t.id)
+                    }
+                }
+                return true
+            }
+        }
+        return false
     }
 
     /** The screen's own corner radius, so a full-screen pane matches the display's rounded corners. */

@@ -23,6 +23,9 @@
     <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
 
     <queries>
+        <!-- Siblings Pane talks to: Notes (the scratchpad) and Chime (the timer ring). -->
+        <package android:name="com.theprobyte.notes" />
+        <package android:name="com.theprobyte.clock" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

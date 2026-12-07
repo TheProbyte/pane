@@ -46,6 +46,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private lateinit var sheet: PickerSheet
     private lateinit var setup: SetupView
     private lateinit var glanceImpl: Glance
+    private lateinit var chimeImpl: ChimeLink
+    private lateinit var scratch: ScratchPad
     /** Whether today's Daily Portrait pic is in (for its piece and the note on coming home). */
     private lateinit var portrait: DailyPortrait
     private var portraitNudgePending = false
@@ -106,6 +108,20 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     override val prefs: Store get() = store
     override val glance: Glance get() = glanceImpl
+    override val chime: ChimeLink get() = chimeImpl
+
+    override fun openScratch() {
+        if (::scratch.isInitialized) scratch.open()
+    }
+
+    /** Cancelled from the dot: the pill offers it back (a new timer for what was left, same name). */
+    override fun timerCancelled(t: ChimeLink.T) {
+        if (!::undoPill.isInitialized) return
+        val left = (t.remaining() / 1000L).toInt()
+        val name = t.label.ifBlank { "Timer" }
+        if (t.ringing || left <= 0) { undoPill.show("$name stopped", Retro.RING[1], "OK", 2500L) {}; return }
+        undoPill.show("$name cancelled", Retro.RING[1]) { chimeImpl.startTimer(left, t.label) }
+    }
     override val glucose: Glucose get() = glucoseImpl
 
     private val timeReceiver = object : BroadcastReceiver() {
@@ -170,6 +186,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         // own copy of the photo first and then swaps to the wallpaper.
         checkWallpaper()
         glanceImpl = Glance(this, store) { if (::arc.isInitialized) arc.invalidate() }
+        chimeImpl = ChimeLink(this) { if (::arc.isInitialized) arc.invalidate() }
         glucoseImpl = Glucose(store) { onGlucose() }
         portrait = DailyPortrait(this) {
             if (::arc.isInitialized) arc.invalidate()
@@ -285,6 +302,10 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         root.addView(iconMenu, FrameLayout.LayoutParams(match, match))
         tour = Tour(this, store) { sheet.glassSource?.invoke() }
         root.addView(tour, FrameLayout.LayoutParams(match, match))
+        scratch = ScratchPad(this, store, { sheet.glassSource?.invoke() }) { msg ->
+            if (::undoPill.isInitialized) undoPill.show(msg, Retro.RING[1], "OK", 2500L) {}
+        }
+        root.addView(scratch, FrameLayout.LayoutParams(match, match))
         sheet.onAppMenu = { app, fromList -> openIconMenu(app, fromList) }
         root.addView(night, FrameLayout.LayoutParams(match, match))
         setContentView(root)
@@ -310,6 +331,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             widgetBar.isOpen -> if (!widgetBar.back()) closeWidgetEditor()
             iconMenu.isOpen -> iconMenu.hide()
             tour.isOpen -> tour.hide()
+            scratch.isOpen -> scratch.hide()
             lookEditor.isOpen -> lookEditor.hide()
             calendar.isOpen && !sheet.isOpen && !setup.isShowing -> { if (!calendar.back()) calendar.close() }
             sheet.isOpen -> sheet.hide()
@@ -327,6 +349,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }, Context.RECEIVER_NOT_EXPORTED)
         glanceImpl.start()
+        chimeImpl.start()
         if (glucoseImpl.enabled) glucoseImpl.start()
         try { widgetHost.startListening() } catch (e: Exception) { }
         registerReceiver(stateReceiver, IntentFilter().apply {
@@ -358,6 +381,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         arc.closeHomeMenu()
         arc.clearReveal()
         glanceImpl.stop()
+        chimeImpl.stop()
+        if (::scratch.isInitialized && scratch.isOpen) scratch.close()
         glucoseImpl.stop()
         try { unregisterReceiver(timeReceiver) } catch (e: Exception) { }
         try { unregisterReceiver(stateReceiver) } catch (e: Exception) { }

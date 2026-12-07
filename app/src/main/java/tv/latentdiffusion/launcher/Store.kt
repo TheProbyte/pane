@@ -257,6 +257,26 @@ class Store(ctx: Context) {
         set(v) = setBool("contacts_declined", v)
 
     // Recently opened apps (newest first)
+    /** When the phone last came off the charger, and its level then (the battery card's estimate). */
+    var batUnplugAt: Long
+        get() = prefs.getLong("bat_unplug_at", 0L)
+        set(v) = prefs.edit().putLong("bat_unplug_at", v).apply()
+    var batUnplugPct: Int
+        get() = int("bat_unplug_pct", -1)
+        set(v) = setInt("bat_unplug_pct", v)
+    /** The scratchpad's words while it's open (kept if Pane restarts, or if Notes isn't installed). */
+    var scratch: String
+        get() = prefs.getString("scratch", "") ?: ""
+        set(v) = prefs.edit().putString("scratch", v).apply()
+    /** The backdrop follows the day: crisp mornings, a warm glow near sunset, deep and soft at night. */
+    var filmStock: Boolean
+        get() = bool("film_stock", true)
+        set(v) = setBool("film_stock", v)
+    /** Swipe left on the home screen for the scratchpad. */
+    var scratchOn: Boolean
+        get() = bool("scratch_on", true)
+        set(v) = setBool("scratch_on", v)
+
     /** What's new in a build (from its release), kept so it shows without the network. */
     fun notesFor(build: Long): List<String>? {
         if (prefs.getLong("notes_build", 0L) != build) return null
