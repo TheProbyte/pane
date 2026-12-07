@@ -1,176 +1,239 @@
 package tv.latentdiffusion.launcher
 
+import android.annotation.SuppressLint
 import android.app.BroadcastOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.os.Build
-import android.text.InputType
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
-import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
-import kotlin.math.abs
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.max
 
 /**
- * Swipe left on the home screen: one frosted-glass scratchpad for a quick thought, a list or a number.
- * Close it (Done, Back, or swipe it away to the right) and what you typed goes into Notes as a new note,
- * and the pad is clear for next time. Without Notes it simply keeps your words here.
+ * Swipe left on the home screen and a blank page of frosted glass follows your finger in, the way the calendar
+ * does from the other side. Draw on it with a finger (two fingers tapped: take back the last line). Swipe back
+ * and, if you drew anything, it goes into Notes as a note with your drawing, and the page is blank again.
+ * Without Notes it keeps your drawing here for next time.
  */
+@SuppressLint("ViewConstructor")
 class ScratchPad(
     ctx: Context,
     private val store: Store,
     private val glassSource: () -> Pair<Bitmap, Bitmap>?,
     /** "Saved to Notes" and the like, on the home screen's pill. */
     private val say: (String) -> Unit,
-) : FrameLayout(ctx) {
+) : View(ctx) {
 
     private val d = resources.displayMetrics.density
-    private fun dp(v: Int) = (v * d).toInt()
 
     var isOpen = false
         private set
 
-    private val scrim = View(ctx)
-    private val card = LinearLayout(ctx)
-    private val sub = TextView(ctx)
-    private val field = EditText(ctx)
+    /** Each line as x, y pairs in pixels. */
+    private val strokes = ArrayList<FloatArray>()
+    private var live: ArrayList<Float>? = null
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = Retro.INK
+        strokeWidth = 3.2f * d
+    }
+    private val path = Path()
+    private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private var glass: GlassDrawable? = null
 
     init {
         visibility = GONE
-        isClickable = true
-        scrim.setBackgroundColor(Retro.withAlpha(Retro.BG, 0.35f))
-        addView(scrim, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-
-        card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(24), dp(22), dp(18), dp(10))
-
-        card.addView(TextView(ctx).apply {
-            text = "Scratchpad"
-            typeface = Fonts.display
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
-            setTextColor(Retro.INK)
-        })
-        sub.typeface = Fonts.body
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        sub.setTextColor(Retro.FAINT)
-        card.addView(sub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
-
-        field.background = null
-        field.typeface = Fonts.body
-        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        field.setTextColor(Retro.INK)
-        field.setHintTextColor(Retro.withAlpha(Retro.INK, 0.35f))
-        field.hint = "Jot something down…"
-        field.gravity = Gravity.TOP or Gravity.START
-        field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        field.setLineSpacing(0f, 1.2f)
-        field.setPadding(0, dp(16), dp(6), dp(16))
-        field.textCursorDrawable = GradientDrawable().apply { setColor(Retro.RING[1]); setSize(dp(2), dp(22)) }
-        card.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        val bar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(button("Clear", Retro.DIM) { clear() })
-        bar.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-        bar.addView(button("Done", Retro.RING[1]) { close() })
-        card.addView(bar)
-
-        addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    private fun button(label: String, color: Int, onTap: () -> Unit) = TextView(context).apply {
-        text = label
-        typeface = Fonts.bodyMedium
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        setTextColor(color)
-        setPadding(dp(8), dp(14), dp(8), dp(14))
-        setOnClickListener {
-            if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            onTap()
+    // ---------------------------------------------------------------- sliding in and out
+
+    private var gain = 1f
+
+    /** 0 off to the right … 1 fully in. */
+    private val progress: Float get() = if (width <= 0) 0f else (1f - translationX / width).coerceIn(0f, 1f)
+
+    /** The first move of a swipe left on home ([fromX]: where the finger is): ready off-screen to the right. */
+    fun beginDrag(fromX: Float) {
+        animate().cancel()
+        if (!isOpen) {
+            restore()
+            applyLook()
+            translationX = width.toFloat().takeIf { it > 0f } ?: resources.displayMetrics.widthPixels.toFloat()
         }
+        val w = max(1f, (if (width > 0) width else resources.displayMetrics.widthPixels).toFloat())
+        gain = (w / max(1f, fromX)).coerceIn(1f, 1.9f)
+        visibility = VISIBLE
     }
 
-    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
-        val bars = insets.getInsets(WindowInsets.Type.systemBars())
-        val ime = insets.getInsets(WindowInsets.Type.ime())
-        val lp = card.layoutParams as LayoutParams
-        lp.setMargins(dp(12), bars.top + dp(12), dp(12), maxOf(bars.bottom, ime.bottom) + dp(12))
-        card.layoutParams = lp
-        return insets
+    /** Follows the finger: [dx] is how far it has moved left. */
+    fun dragTo(dx: Float) {
+        val w = (if (width > 0) width else resources.displayMetrics.widthPixels).toFloat()
+        translationX = max(0f, w - dx * gain)
+        alpha = 0.35f + 0.65f * progress
     }
 
-    private val notesThere: Boolean
-        get() = try { context.packageManager.getPackageInfo(NOTES, 0); true } catch (e: Exception) { false }
+    /** Let go: open if it's mostly in or flicked in (velocity leftward is negative), otherwise slide back out. */
+    fun release(vx: Float) {
+        if (vx < -500f * d || (progress > 0.42f && vx < 300f * d)) open() else slideOut()
+    }
 
     fun open() {
-        if (isOpen) return
+        if (!isOpen) restore()
         isOpen = true
         visibility = VISIBLE
-        applyLook()
-        sub.text = if (notesThere) "Goes into Notes when you close it" else "Stays here until you clear it"
-        field.setText(store.scratch)
-        field.setSelection(field.text.length)
-        scrim.alpha = 0f
-        scrim.animate().alpha(1f).setStartDelay(0L).setDuration(Motion.ms(240L)).start()
-        // Slides in from the right, the way your finger went.
-        card.alpha = 0.6f
-        card.translationX = width.toFloat().takeIf { it > 0f } ?: (400f * d)
-        card.animate().translationX(0f).alpha(1f).setStartDelay(0L)
-            .setDuration(Motion.ms(340L)).setInterpolator(DecelerateInterpolator(2.2f))
-            .withEndAction { if (isOpen) showKeyboard() }.start()
+        if (glass == null) applyLook()
+        animate().translationX(0f).alpha(1f).setStartDelay(0L).setDuration(Motion.ms(260L))
+            .setInterpolator(DecelerateInterpolator(2f)).start()
     }
 
-    private fun showKeyboard() {
-        field.requestFocus()
-        context.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
-    }
-
-    private fun hideKeyboard() {
-        context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(field.windowToken, 0)
-        field.clearFocus()
+    private fun slideOut() {
+        isOpen = false
+        animate().translationX(width.toFloat()).alpha(0.35f).setStartDelay(0L).setDuration(Motion.ms(240L))
+            .setInterpolator(DecelerateInterpolator(1.6f)).withEndAction { if (!isOpen) visibility = GONE }.start()
     }
 
     fun hide() = close()
 
-    /** Closing: the words go to Notes (and the pad clears), or stay here when there's no Notes. */
+    /** Back (or swiping back): what you drew goes into Notes, the page clears, and it slides away. */
     fun close() {
         if (!isOpen) return
-        isOpen = false
-        hideKeyboard()
-        val text = field.text.toString().trim()
-        if (text.isNotEmpty() && notesThere && sendToNotes(text)) {
-            store.scratch = ""
-            say("Saved to Notes")
-        } else {
-            store.scratch = field.text.toString()
+        live = null
+        if (strokes.isNotEmpty()) {
+            if (notesThere && sendToNotes()) {
+                strokes.clear()
+                store.scratch = ""
+                say("Saved to Notes")
+            } else {
+                store.scratch = inkJson()
+                if (!notesThere) say("Kept here (Notes isn't installed)")
+            }
+        } else store.scratch = ""
+        slideOut()
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    private var twoFingers = false
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!isOpen) return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                twoFingers = false
+                live = arrayListOf(e.x, e.y)
+                invalidate()
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // A second finger: this wasn't a line. Two fingers tapped take back the last one.
+                live = null
+                twoFingers = true
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val l = live ?: return true
+                for (h in 0 until e.historySize) { l.add(e.getHistoricalX(h)); l.add(e.getHistoricalY(h)) }
+                l.add(e.x); l.add(e.y)
+                invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                if (twoFingers) {
+                    if (strokes.isNotEmpty()) {
+                        strokes.removeAt(strokes.size - 1)
+                        if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                } else live?.let { l ->
+                    // A tap is a dot.
+                    if (l.size == 2) { l.add(l[0] + 0.5f); l.add(l[1] + 0.5f) }
+                    strokes.add(l.toFloatArray())
+                }
+                live = null
+                twoFingers = false
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> { live = null; twoFingers = false; invalidate() }
         }
-        scrim.animate().alpha(0f).setStartDelay(0L).setDuration(Motion.ms(220L)).start()
-        card.animate().translationX(width.toFloat()).alpha(0.6f).setStartDelay(0L)
-            .setDuration(Motion.ms(260L)).setInterpolator(DecelerateInterpolator(1.5f))
-            .withEndAction { if (!isOpen) visibility = GONE }.start()
+        return true
     }
 
-    private fun clear() {
-        val was = field.text.toString()
-        if (was.isBlank()) return
-        field.setText("")
-        store.scratch = ""
-        say("Cleared")
+    override fun onDraw(c: Canvas) {
+        glass?.let { it.setBounds(0, 0, width, height); it.draw(c) }
+        for (s in strokes) drawLine(c, s, s.size)
+        live?.let { l -> drawLine(c, FloatArray(l.size) { l[it] }, l.size) }
+        if (strokes.isEmpty() && live == null) {
+            // A quiet word in the middle until you start.
+            hint.typeface = Fonts.display
+            hint.textSize = 30f * d
+            hint.color = Retro.withAlpha(Retro.INK, 0.28f)
+            c.drawText("Draw anything", width / 2f, height * 0.45f, hint)
+            hint.typeface = Fonts.body
+            hint.textSize = 14f * d
+            hint.color = Retro.withAlpha(Retro.INK, 0.22f)
+            c.drawText(if (notesThere) "Swipe back to keep it in Notes" else "Swipe back to put it away", width / 2f, height * 0.45f + 30f * d, hint)
+        }
     }
 
-    /** Hands the words to Notes quietly; Notes checks it really came from Pane. */
-    private fun sendToNotes(text: String): Boolean = try {
-        val i = Intent(NOTES_ACTION).setPackage(NOTES).putExtra(Intent.EXTRA_TEXT, text)
+    /** A smooth line through the points (midpoints joined by curves). */
+    private fun drawLine(c: Canvas, p: FloatArray, n: Int) {
+        if (n < 4) return
+        path.reset()
+        path.moveTo(p[0], p[1])
+        var i = 2
+        while (i + 3 < n) {
+            val mx = (p[i] + p[i + 2]) / 2f
+            val my = (p[i + 1] + p[i + 3]) / 2f
+            path.quadTo(p[i], p[i + 1], mx, my)
+            i += 2
+        }
+        path.lineTo(p[n - 2], p[n - 1])
+        c.drawPath(path, ink)
+    }
+
+    // ---------------------------------------------------------------- keeping and sending
+
+    private val notesThere: Boolean
+        get() = try { context.packageManager.getPackageInfo(NOTES, 0); true } catch (e: Exception) { false }
+
+    /** Every length as a part of the page's width, the way Notes keeps drawings. */
+    private fun inkJson(): String {
+        val w = max(1f, width.toFloat())
+        val k = JSONArray()
+        for (s in strokes) {
+            val p = JSONArray()
+            for (v in s) p.put(Math.round(v / w * 10000f) / 10000.0)
+            k.put(JSONObject().put("c", Retro.INK).put("w", Math.round(ink.strokeWidth / w * 10000f) / 10000.0).put("p", p))
+        }
+        return JSONObject().put("tall", Math.round(height / w * 1000f) / 1000.0).put("k", k).toString()
+    }
+
+    /** Brings back a drawing kept from before (Notes wasn't there to take it). */
+    private fun restore() {
+        strokes.clear()
+        val j = store.scratch
+        if (!j.startsWith("{")) return
+        try {
+            val w = (if (width > 0) width else resources.displayMetrics.widthPixels).toFloat()
+            val a = JSONObject(j).getJSONArray("k")
+            for (i in 0 until a.length()) {
+                val p = a.getJSONObject(i).getJSONArray("p")
+                strokes.add(FloatArray(p.length()) { (p.getDouble(it) * w).toFloat() })
+            }
+        } catch (e: Exception) { }
+    }
+
+    /** Hands the drawing to Notes quietly; Notes checks it really came from Pane. */
+    private fun sendToNotes(): Boolean = try {
+        val i = Intent(NOTES_ACTION).setPackage(NOTES).putExtra(EXTRA_INK, inkJson())
         if (Build.VERSION.SDK_INT >= 34) {
             val opts = BroadcastOptions.makeBasic().apply { setShareIdentityEnabled(true) }
             context.sendBroadcast(i, null, opts.toBundle())
@@ -179,46 +242,24 @@ class ScratchPad(
     } catch (e: Exception) { false }
 
     private fun applyLook() {
-        val src = glassSource()
-        card.background = if (src != null) {
-            GlassDrawable(card, src.first, src.second, 30f * d, d).also { it.allCorners = true }
-        } else {
-            GradientDrawable().apply {
-                setColor(Retro.withAlpha(Retro.SHEET, 0.98f))
-                cornerRadius = 30f * d
-                setStroke(dp(1).coerceAtLeast(1), Retro.withAlpha(Retro.INK, 0.12f))
-            }
-        }
+        val src = glassSource() ?: run { glass = null; setBackgroundColor(Retro.withAlpha(Retro.SHEET, 0.98f)); return }
+        background = null
+        glass = GlassDrawable(this, src.first, src.second, screenCorner(), d).also { it.allCorners = true }
     }
 
-    // Swipe the pad away to the right to close it.
-    private var downX = 0f
-    private var downY = 0f
-    private var dragging = false
-
-    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; dragging = false }
-            MotionEvent.ACTION_MOVE -> if (e.x - downX > 28f * d && abs(e.x - downX) > abs(e.y - downY) * 1.6f) { dragging = true; return true }
-        }
-        return false
+    private fun screenCorner(): Float {
+        val r = rootWindowInsets?.getRoundedCorner(android.view.RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+        return if (r > 0) r.toFloat() else 40f * d
     }
 
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
-            MotionEvent.ACTION_MOVE -> if (dragging) card.translationX = (e.x - downX).coerceAtLeast(0f)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
-                dragging = false
-                if (card.translationX > width * 0.28f) close()
-                else card.animate().translationX(0f).setStartDelay(0L).setDuration(Motion.ms(220L)).start()
-            }
-        }
-        return true
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (!isOpen && visibility != VISIBLE) translationX = w.toFloat()
     }
 
     companion object {
         const val NOTES = "com.theprobyte.notes"
         const val NOTES_ACTION = "com.theprobyte.notes.FROM_PANE"
+        const val EXTRA_INK = "com.theprobyte.notes.extra.INK"
     }
 }

@@ -110,8 +110,26 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     override val glance: Glance get() = glanceImpl
     override val chime: ChimeLink get() = chimeImpl
 
-    override fun openScratch() {
-        if (::scratch.isInitialized) scratch.open()
+    override fun scratchDrag(dx: Float, start: Boolean, fromX: Float) {
+        if (!::scratch.isInitialized) return
+        if (start) scratch.beginDrag(fromX)
+        scratch.dragTo(dx)
+    }
+
+    override fun scratchRelease(vx: Float) {
+        if (::scratch.isInitialized) scratch.release(vx)
+    }
+
+    /** Paused from the dot: the pill offers Cancel; started again: a quiet word. */
+    override fun timerToggled(t: ChimeLink.T) {
+        if (!::undoPill.isInitialized) return
+        val name = t.label.ifBlank { "Timer" }
+        if (t.running) {
+            undoPill.show("$name paused", Retro.RING[1], "CANCEL", 5000L) {
+                val now = chimeImpl.timers.firstOrNull { it.id == t.id } ?: t
+                if (chimeImpl.cancel(t.id)) timerCancelled(now)
+            }
+        } else undoPill.show("$name going again", Retro.RING[1], "OK", 2000L) {}
     }
 
     /** Cancelled from the dot: the pill offers it back (a new timer for what was left, same name). */

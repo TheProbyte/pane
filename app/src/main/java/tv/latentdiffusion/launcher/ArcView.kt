@@ -83,10 +83,13 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val glucose: Glucose
         /** Chime's timers, for the ring round the dot. */
         val chime: ChimeLink
-        /** Swipe left: the scratchpad. */
-        fun openScratch()
-        /** A timer cancelled from the dot: the pill, with Undo. */
+        /** Swipe left: the scratchpad follows the finger in, as the calendar does from the other side. */
+        fun scratchDrag(dx: Float, start: Boolean, fromX: Float)
+        fun scratchRelease(vx: Float)
+        /** A timer cancelled: the pill, with Undo. */
         fun timerCancelled(t: ChimeLink.T)
+        /** A timer paused or started again from the dot ([t] as it was before). */
+        fun timerToggled(t: ChimeLink.T)
         fun openGlucoseApp()
         /** Today's Daily Portrait status, and opening its camera. */
         fun portraitToday(): DailyPortrait.Today?
@@ -495,25 +498,16 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     private var batteryHold = false
     private val batteryRect = RectF()
     private var sScratch = true
+    private var scDragging = false
+    private var scStartX = 0f
     private var sFilm = true
     // The music card's scrub line: drag along it to move through the track.
     private var mScrub = false
     private var mScrubFrac = 0f
     private val mBarRect = RectF()
-    // A Chime timer as a ring round the dot: its time above it; tap it to pause or go on, hold it to cancel.
-    private val timerRect = RectF()
+    // A Chime timer as a ring round the dot, its time inside the dot; tap the dot to pause or go on.
     private var timerShown = false
-    private var tDown = false
-    private var tHeld = false
-    private var tDownX = 0f
-    private var tDownY = 0f
-    private val timerHold = Runnable {
-        if (!tDown) return@Runnable
-        tHeld = true
-        val t = host.chime.shown() ?: return@Runnable
-        buzz(LONG)
-        if (host.chime.cancel(t.id)) host.timerCancelled(t)
-    }
+    private val timerTap = Runnable { tapTimer() }
     // Flick down from the dot: camera.
     private var armCamera = false
 
@@ -846,7 +840,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             if (e.actionMasked == MotionEvent.ACTION_DOWN) { closeBatteryCard(); swallow = true }
             return true
         }
-        if (timerTouch(e)) return true
+
         if (swallow) {
             // The rest of a tap that only closed the app menu: ignore it entirely.
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) swallow = false
@@ -865,6 +859,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                     if (sDoubleTapDot && now - lastDotTap < 330L) {
                         // Second tap on the dot: jump back to the last app.
                         lastDotTap = 0L
+                        removeCallbacks(timerTap)
                         swallow = true
                         openLastApp(now)
                         return true
@@ -941,11 +936,23 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                         host.calendarDrag(0f, true, e.x)
                         return true
                     }
-                    if (!bgSwiped && sScratch && dx < -40f * d && -dx > abs(dy) * 1.4f) {
-                        // Swipe left: the scratchpad slides in.
+                    if (scDragging) {
+                        val t = SystemClock.uptimeMillis()
+                        if (t > calLastT) calVx = (e.x - calLastX) / ((t - calLastT) / 1000f) * 0.6f + calVx * 0.4f
+                        calLastX = e.x
+                        calLastT = t
+                        host.scratchDrag(max(0f, scStartX - e.x), false, 0f)
+                        return true
+                    }
+                    if (!bgSwiped && sScratch && dx < -22f * d && -dx > abs(dy) * 1.4f) {
+                        // Swipe left: the scratchpad slides in with your finger.
                         bgSwiped = true
-                        buzz(TICK)
-                        host.openScratch()
+                        scDragging = true
+                        scStartX = e.x
+                        calLastX = e.x
+                        calLastT = SystemClock.uptimeMillis()
+                        calVx = 0f
+                        host.scratchDrag(0f, true, e.x)
                         return true
                     }
                     if (!bgSwiped && abs(dy) > 64f * d && abs(dx) < abs(dy) * 0.8f) {
@@ -990,6 +997,13 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                     host.calendarRelease(calVx)
                     return true
                 }
+                if (scDragging) {
+                    scDragging = false
+                    bgTracking = false
+                    cancelBg()
+                    host.scratchRelease(calVx)
+                    return true
+                }
                 if (qDragging) {
                     qDragging = false
                     val delta = quickRot.value - qStartRot
@@ -1021,6 +1035,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             MotionEvent.ACTION_CANCEL -> {
                 bgTracking = false
                 if (calDragging) { calDragging = false; host.calendarRelease(-1f) }
+                if (scDragging) { scDragging = false; host.scratchRelease(1f) }
                 if (qDragging) { qDragging = false; quickRot.to(quickRotTarget.toFloat()) }
                 cancelBg()
                 cancelQuick()
@@ -1301,7 +1316,11 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             endDrag(now)
             if (arm) host.openSearch()
             if (cam) { buzz(CONFIRM); host.openCamera() }
-            if (tap) lastDotTap = now
+            if (tap) {
+                lastDotTap = now
+                // With a timer showing, a tap pauses or goes on (after the double-tap's wait, when that's on).
+                if (host.chime.shown() != null) { if (sDoubleTapDot) postDelayed(timerTap, 340L) else tapTimer() }
+            }
         }
     }
 
@@ -3674,6 +3693,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
 
     private fun openWeatherCard() {
         wCardTop = (if (weatherRect.isEmpty) topY + 130f * d else weatherRect.bottom) + 16f * d
+        wAnchorTop = if (weatherRect.isEmpty) wCardTop - 16f * d else weatherRect.top
         wCardPivot = if (weatherRect.isEmpty) width / 2f else weatherRect.centerX()
         wCardOpen = true
         wCardP.snap(0f)
@@ -3698,8 +3718,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         val left = padX - 14f * d
         val right = width - padX + 14f * d
-        val top = wCardTop
         val h = 236f * d
+        val top = fitTop(wCardTop, h, wAnchorTop)
         wCardRect.set(left, top, right, top + h)
         c.save()
         val sc = 0.9f + 0.1f * p
@@ -3783,11 +3803,28 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     // ---------------------------------------------------------------- music card
 
     private var mCardTop = 0f
+    private var mAnchorTop = 0f
+    private var wAnchorTop = 0f
+    private var bAnchorTop = 0f
+
+    /**
+     * Where a card goes: under what you held, or, when that would run off the bottom of the screen, above it
+     * (and never off the top).
+     */
+    private fun fitTop(below: Float, h: Float, anchorTop: Float): Float {
+        val insets = rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars())
+        val bottomLimit = height - (insets?.bottom ?: 0) - 16f * d
+        val topLimit = (insets?.top ?: 0) + 12f * d
+        if (below + h <= bottomLimit) return below
+        val above = anchorTop - 16f * d - h
+        return if (above >= topLimit) above else max(topLimit, min(below, bottomLimit - h))
+    }
     private var mCardPivot = 0f
 
     private fun openMusicCard() {
         // Pinned where it opened: pausing hides the music line, and the card shouldn't jump.
         mCardTop = (if (musicRect.isEmpty) topY + 190f * d else musicRect.bottom) + 16f * d
+        mAnchorTop = if (musicRect.isEmpty) mCardTop - 16f * d else musicRect.top
         mCardPivot = if (musicRect.isEmpty) width / 2f else musicRect.centerX()
         mCardOpen = true
         mDown = -1
@@ -3872,9 +3909,9 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         val left = padX - 14f * d
         val right = width - padX + 14f * d
-        val top = mCardTop
         val seek = g.canSeek
         val h = (if (seek) 236f else 196f) * d
+        val top = fitTop(mCardTop, h, mAnchorTop)
         mCardRect.set(left, top, right, top + h)
         c.save()
         val sc = 0.9f + 0.1f * p
@@ -3969,6 +4006,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
 
     private fun openBatteryCard() {
         bCardTop = (if (batteryRect.isEmpty) topY + 150f * d else batteryRect.bottom) + 16f * d
+        bAnchorTop = if (batteryRect.isEmpty) bCardTop - 16f * d else batteryRect.top
         bCardPivot = if (batteryRect.isEmpty) width / 2f else batteryRect.centerX()
         bCardOpen = true
         bCardP.snap(0f)
@@ -4002,8 +4040,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         val left = padX - 14f * d
         val right = width - padX + 14f * d
-        val top = bCardTop
         val h = 196f * d
+        val top = fitTop(bCardTop, h, bAnchorTop)
         bCardRect.set(left, top, right, top + h)
         c.save()
         val sc = 0.9f + 0.1f * p
@@ -4147,8 +4185,9 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         val left = padX - 14f * d
         val right = width - padX + 14f * d
-        val top = (if (glucoseRect.isEmpty) topY + 150f * d else glucoseRect.bottom) + 16f * d
         val h = 230f * d
+        val top = fitTop((if (glucoseRect.isEmpty) topY + 150f * d else glucoseRect.bottom) + 16f * d, h,
+            if (glucoseRect.isEmpty) topY + 134f * d else glucoseRect.top)
         gCardRect.set(left, top, right, top + h)
         c.save()
         val sc = 0.9f + 0.1f * p
@@ -4388,85 +4427,85 @@ class ArcView(context: Context, private val host: Host) : View(context) {
 
     /**
      * A Chime timer as a ring round the dot, draining as it runs (paused: still and dimmer; done: full and
-     * pulsing), with the time left above the dot. It steps aside while you hold the dot.
+     * pulsing), its time inside the dot in the clock's own font. When the dot sits partly off the screen, the
+     * ring runs from one edge of the screen round to the other and empties along that. It steps aside while
+     * you hold the dot.
      */
     private fun drawTimerRing(c: Canvas, r: Float, bloomed: Float) {
         val t = host.chime.shown()
         timerShown = t != null
-        if (t == null) { timerRect.setEmpty(); return }
+        if (t == null) return
         val a = (1f - bloomed) * puckArrive.value.coerceIn(0f, 1f)
-        if (a <= 0.01f) { timerRect.setEmpty(); return }
+        if (a <= 0.01f) return
         val left = t.remaining()
         val frac = if (t.ringing || t.total <= 0) 1f else (left.toFloat() / t.total).coerceIn(0f, 1f)
-        val rr = r + 8f * d
+        val rr = r + 7f * d
         val col = if (t.ringing || (t.running && left < 10_000L)) Retro.RETRO_RING[0] else Retro.RING[1]
         val pulse = if (t.ringing) 0.6f + 0.4f * abs(((System.currentTimeMillis() % 1200L) / 600f) - 1f) else 1f
+        // The part of the ring that's on screen: its first and last angle, going clockwise.
+        var start = -90f
+        var sweep = 360f
+        val edge = 6f * d
+        var off = -1
+        for (k in 0 until 360) {
+            val rad = Math.toRadians(k.toDouble())
+            val x = ax + rr * kotlin.math.cos(rad).toFloat()
+            val y = ay + rr * kotlin.math.sin(rad).toFloat()
+            if (x < edge || x > width - edge || y < edge || y > height - edge) { off = k; break }
+        }
+        if (off >= 0) {
+            // Walk round from just past the hidden part to find where the screen begins and ends.
+            var first = -1
+            var last = -1
+            for (step in 1..360) {
+                val k = (off + step) % 360
+                val rad = Math.toRadians(k.toDouble())
+                val x = ax + rr * kotlin.math.cos(rad).toFloat()
+                val y = ay + rr * kotlin.math.sin(rad).toFloat()
+                val on = x >= edge && x <= width - edge && y >= edge && y <= height - edge
+                if (on && first < 0) first = k
+                if (on) last = k
+                if (!on && first >= 0) break
+            }
+            if (first < 0) return
+            start = first.toFloat()
+            sweep = ((last - first + 360) % 360).toFloat().coerceAtLeast(1f)
+        }
         stroke.strokeWidth = 3f * d
         stroke.strokeCap = Paint.Cap.ROUND
-        stroke.color = Retro.withAlpha(Retro.INK, 0.14f * a)
-        c.drawCircle(ax, ay, rr, stroke)
-        stroke.color = Retro.withAlpha(col, (if (t.running || t.ringing) 0.95f else 0.55f) * a * pulse)
         timerArc.set(ax - rr, ay - rr, ax + rr, ay + rr)
-        c.drawArc(timerArc, -90f, 360f * frac, false, stroke)
+        stroke.color = Retro.withAlpha(Retro.INK, 0.14f * a)
+        c.drawArc(timerArc, start, sweep, false, stroke)
+        stroke.color = Retro.withAlpha(col, (if (t.running || t.ringing) 0.95f else 0.5f) * a * pulse)
+        // It empties from the start's end: what's left runs from the far edge back.
+        val run = sweep * frac
+        c.drawArc(timerArc, start + sweep - run, run, false, stroke)
         stroke.strokeCap = Paint.Cap.BUTT
         if (frac in 0.01f..0.99f) {
-            val ang = Math.toRadians((-90.0 + 360.0 * frac))
+            val ang = Math.toRadians((start + sweep - run).toDouble())
             fill.color = Retro.withAlpha(col, a)
             c.drawCircle(ax + rr * kotlin.math.cos(ang).toFloat(), ay + rr * kotlin.math.sin(ang).toFloat(), 3.2f * d, fill)
         }
-        // The time, above the dot (kept on screen).
-        val label = when {
-            t.ringing -> "Done"
-            t.running -> ChimeLink.clock(left)
-            else -> "${ChimeLink.clock(left)}  paused"
-        }
-        datePaint.textSize = 15f * d
-        datePaint.textAlign = Paint.Align.CENTER
-        datePaint.fontFeatureSettings = "tnum"
-        val tw = datePaint.measureText(label)
-        val lx = ax.coerceIn(tw / 2f + 16f * d, width - tw / 2f - 16f * d)
-        val ly = ay - rr - 14f * d
-        datePaint.color = Retro.withAlpha(Retro.INK, 0.92f * a * pulse)
-        c.drawText(label, lx, ly, datePaint)
-        datePaint.fontFeatureSettings = null
-        datePaint.textAlign = Paint.Align.LEFT
-        datePaint.textSize = 16f * d
-        timerRect.set(lx - tw / 2f - 14f * d, ly - 24f * d, lx + tw / 2f + 14f * d, ly + 10f * d)
+        // The time, inside the dot, in the clock's font, made to fit.
+        val label = if (t.ringing) "Done" else ChimeLink.clock(left)
+        timerPaint.typeface = Fonts.clock(host.prefs.clockFont)
+        timerPaint.textSize = 17f * d
+        val fit = r * 1.55f
+        val tw = timerPaint.measureText(label)
+        if (tw > fit) timerPaint.textSize *= fit / tw
+        timerPaint.color = Retro.withAlpha(if (glassOn) Retro.INK else Retro.BG, (if (t.running || t.ringing) 0.95f else 0.55f) * a * pulse)
+        c.drawText(label, ax, ay + timerPaint.textSize * 0.35f, timerPaint)
     }
 
+    private val timerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum" }
     private val timerArc = RectF()
 
-    /** The timer's time above the dot: tap to pause or go on (or stop one that's done), hold to cancel it. */
-    private fun timerTouch(e: MotionEvent): Boolean {
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (timerRect.isEmpty || !timerRect.contains(e.x, e.y) || dragging) return false
-                tDown = true; tHeld = false; tDownX = e.x; tDownY = e.y
-                postDelayed(timerHold, 550L)
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (!tDown) return false
-                if (hypot(e.x - tDownX, e.y - tDownY) > 14f * d) { tDown = false; removeCallbacks(timerHold) }
-                return true
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!tDown && !tHeld) return false
-                removeCallbacks(timerHold)
-                val wasTap = tDown && !tHeld && e.actionMasked == MotionEvent.ACTION_UP
-                tDown = false
-                tHeld = false
-                if (wasTap) {
-                    val t = host.chime.shown()
-                    if (t != null) {
-                        buzz(TICK)
-                        if (t.ringing) host.chime.cancel(t.id) else host.chime.toggle(t.id)
-                    }
-                }
-                return true
-            }
-        }
-        return false
+    /** A tap on the dot while a timer shows: pause or go on (a done one stops). The pill offers Cancel. */
+    private fun tapTimer() {
+        val t = host.chime.shown() ?: return
+        buzz(TICK)
+        if (t.ringing) { host.chime.cancel(t.id); return }
+        if (host.chime.toggle(t.id)) host.timerToggled(t)
     }
 
     /** The screen's own corner radius, so a full-screen pane matches the display's rounded corners. */
