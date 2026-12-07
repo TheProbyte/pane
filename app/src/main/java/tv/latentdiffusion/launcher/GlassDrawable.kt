@@ -30,12 +30,16 @@ class GlassDrawable(
     private val blur: Bitmap,
     private val topRadius: Float,
     private val density: Float,
+    /** PANEL for sheets and pages, FLOAT for what floats in front (menus, the pill): a lighter veil, a brighter edge. */
+    private val depth: Glass.Depth = Glass.Depth.PANEL,
 ) : Drawable() {
 
     private val glass = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = SHEET_FILTER }
     private val veil = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val grain = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = noise(); alpha = 34 }
+    private val grain = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = noise(); alpha = Glass.GRAIN }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val radii = FloatArray(8)
     private val path = Path()
     private val m = Matrix()
     private val rect = RectF()
@@ -43,6 +47,7 @@ class GlassDrawable(
     private val fitTmp = FloatArray(3)
     private val shader = BitmapShader(blur, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private var rimTop = Int.MIN_VALUE
+    private var rimH = -1
     /** Round the bottom corners instead of the top (a panel along the top of the screen). */
     var flipped = false
         set(v) { field = v; invalidateSelf() }
@@ -73,23 +78,34 @@ class GlassDrawable(
         glass.shader = sh
 
         val r = topRadius
-        path.reset()
+        val top = if (allCorners || !flipped) r else 0f
+        val bot = if (allCorners || flipped) r else 0f
+        radii[0] = top; radii[1] = top; radii[2] = top; radii[3] = top
+        radii[4] = bot; radii[5] = bot; radii[6] = bot; radii[7] = bot
+        path.rewind()
         rect.set(b)
-        path.addRoundRect(rect, if (allCorners) floatArrayOf(r, r, r, r, r, r, r, r) else if (flipped) floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f), Path.Direction.CW)
+        path.addRoundRect(rect, radii, Path.Direction.CW)
         c.drawPath(path, glass)
-        veil.color = Retro.withAlpha(Retro.BG, VEIL)
+        val float = depth == Glass.Depth.FLOAT
+        veil.color = Retro.withAlpha(Retro.BG, if (float) VEIL_FLOAT else VEIL)
         c.drawPath(path, veil)
         c.drawPath(path, grain)
-        veil.color = Retro.withAlpha(Retro.INK, 0.05f)
+        veil.color = Retro.withAlpha(Retro.INK, if (float) 0.075f else 0.05f)
         c.drawPath(path, veil)
-        rim.strokeWidth = 1.3f * density
-        if (rimTop != b.top) {
+        if (rimTop != b.top || rimH != b.height()) {
             rimTop = b.top
+            rimH = b.height()
+            // A faint edge all round, and light catching the top, fading down the sides.
+            edge.strokeWidth = density
+            edge.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
+                intArrayOf(Retro.withAlpha(Retro.INK, if (float) 0.16f else 0.10f), Retro.withAlpha(Retro.INK, 0.04f)), null, Shader.TileMode.CLAMP)
+            rim.strokeWidth = 1.3f * density
             rim.shader = LinearGradient(
-                0f, b.top.toFloat(), 0f, b.top + 90f * density,
-                intArrayOf(Retro.withAlpha(Color.WHITE, 0.45f), Color.TRANSPARENT), null, Shader.TileMode.CLAMP,
+                0f, b.top.toFloat(), 0f, b.top + Glass.glintReach(depth) * density,
+                intArrayOf(Retro.withAlpha(Color.WHITE, Glass.glintAlpha(depth)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP,
             )
         }
+        if (r > 0f) c.drawPath(path, edge)
         c.drawPath(path, rim)
     }
 
@@ -100,7 +116,8 @@ class GlassDrawable(
 
     companion object {
         /** How much dark veil sits over the blurred photo; the same everywhere glass is used. */
-        const val VEIL = 0.38f
+        const val VEIL = 0.40f
+        const val VEIL_FLOAT = 0.30f
 
         /** The frosted-glass color treatment shared by the app list, Settings, the hold menu and cards. */
         val SHEET_FILTER = ColorMatrixColorFilter(ColorMatrix().apply {

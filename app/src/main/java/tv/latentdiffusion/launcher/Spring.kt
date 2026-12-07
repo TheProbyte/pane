@@ -15,6 +15,8 @@ class Spring(
     var target = initial
         private set
     private var velocity = 0f
+    /** How fast it's moving right now (per second), to carry on from when it's handed to another spring. */
+    val speed: Float get() = velocity
     private var pending = Float.NaN
     private var startAt = 0L
 
@@ -28,10 +30,11 @@ class Spring(
         }
     }
 
-    fun snap(v: Float) {
+    /** Puts it at [v] (moving at [speed] per second, which it then settles from). */
+    fun snap(v: Float, speed: Float = 0f) {
         value = v
         target = v
-        velocity = 0f
+        velocity = speed
         pending = Float.NaN
     }
 
