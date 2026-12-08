@@ -101,8 +101,9 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
     @Volatile private var busy = false
     private val loop = Runnable { refresh() }
     /**
-     * Dexcom turned the sign-in down twice in a row: no more automatic tries (each one can lengthen a lockout)
-     * until it's retried by hand or signed in again. Kept across updates, so a restart doesn't knock again.
+     * Pane no longer gives up for good after Dexcom says no (a short lockout says "wrong password" too, and it
+     * clears by itself): it keeps trying, once each time, further and further apart ([backoff]). Older versions
+     * could leave this set; it's cleared on start.
      */
     val authFailed get() = store.dexcomPaused
     private var failures = 0
@@ -118,7 +119,8 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
         // instead of signing in again (frequent sign-ins are what get an account locked).
         session = Secret.decrypt(store.dexcomSession)
         restoreLast()
-        if (store.dexcomStrikes > 0 && !store.dexcomPaused) retryAt = store.dexcomLoginAt + COOL_OFF
+        if (store.dexcomPaused) store.dexcomPaused = false
+        if (store.dexcomStrikes > 0) retryAt = store.dexcomLoginAt + backoff(store.dexcomStrikes)
     }
 
     private fun restoreLast() {
@@ -248,16 +250,9 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
                     store.dexcomAccount = null
                     val strikes = store.dexcomStrikes + 1
                     store.dexcomStrikes = strikes
-                    if (strikes >= 2) {
-                        store.dexcomPaused = true
-                        retryAt = 0L
-                        "Dexcom turned the login down twice, so Pane stopped trying. If the password changed, sign out and connect with the new one; " +
-                            "if not, wait 15 minutes and tap Try again."
-                    } else {
-                        retryAt = System.currentTimeMillis() + COOL_OFF
-                        "Dexcom said the password was wrong. It says that during a short lockout too, so Pane will try once more at ${clock(retryAt)}." +
-                            (if (report != null) " If you just typed it in, check it: the Dexcom username, email, or phone with +1 in front." else "")
-                    }
+                    retryAt = System.currentTimeMillis() + backoff(strikes)
+                    "Dexcom said the password was wrong. It says that during a short lockout too, so Pane will try again at ${clock(retryAt)}." +
+                        (if (report != null) " If you just typed it in, check it: the Dexcom username, email, or phone with +1 in front." else "")
                 } else if ((lastError ?: "").startsWith("locked")) {
                     // Dexcom said outright that it's locked: any try now only extends it.
                     forgetSession()
@@ -385,8 +380,17 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
         private val FALLING = setOf("SingleDown", "DoubleDown", "6", "7")
         /** The shortest time between two sign-ins. With the session kept across updates, real sign-ins are rare. */
         private const val LOGIN_GAP = 10L * 60 * 1000
-        /** How long to leave Dexcom alone after a "wrong password" before the one automatic retry. */
-        private const val COOL_OFF = 20L * 60 * 1000
+        /**
+         * How long to leave Dexcom alone after the [n]th "wrong password" in a row before trying again by itself:
+         * 20 minutes, then 1 hour, 3 hours, then every 6 hours. Each try is a single sign-in, too few to keep a
+         * lockout going, and it heals on its own once Dexcom lets it in.
+         */
+        private fun backoff(n: Int): Long = when {
+            n <= 1 -> 20L * 60 * 1000
+            n == 2 -> 60L * 60 * 1000
+            n == 3 -> 3L * 3600 * 1000
+            else -> 6L * 3600 * 1000
+        }
         /** How long to wait when Dexcom says outright that sign-ins are locked. */
         private const val LOCK_WAIT = 45L * 60 * 1000
 

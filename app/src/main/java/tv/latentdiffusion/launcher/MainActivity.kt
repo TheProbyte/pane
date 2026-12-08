@@ -1619,7 +1619,6 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     override fun glucoseState(): String = when {
         !glucoseImpl.enabled -> "Off"
-        glucoseImpl.authFailed -> "Login turned down · tap to fix"
         glucoseImpl.retryAt > System.currentTimeMillis() -> "Waiting to retry"
         glucoseImpl.lastError != null -> "Needs attention"
         glucoseImpl.value == null -> "Connecting"
@@ -1629,22 +1628,17 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     override fun setupGlucose(report: (String) -> Unit) {
         val theme = android.R.style.Theme_DeviceDefault_Dialog_Alert
         if (glucoseImpl.enabled) {
-            val paused = glucoseImpl.authFailed
             val retry = glucoseImpl.retryAt
+            val paused = retry > System.currentTimeMillis()
             val at = java.time.Instant.ofEpochMilli(retry).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
                 .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
-            val note = when {
-                paused -> "\n\nDexcom turned the login down twice, so Pane stopped trying (more tries can keep the account locked). " +
-                    "Dexcom says \"wrong password\" during a short lockout too. If the password hasn't changed, wait 15 minutes and tap Try again. " +
-                    "If it has, sign out and connect with the new one."
-                retry > System.currentTimeMillis() -> "\n\nDexcom turned the login down once. That also happens during a short lockout, " +
-                    "so Pane is leaving it alone and will try once more at $at."
-                else -> ""
-            }
+            val note = if (paused) "\n\nDexcom turned the login down. It says \"wrong password\" during a short lockout too, " +
+                "so Pane leaves it alone and tries again by itself at $at (then further apart, until Dexcom lets it in). " +
+                "Try now does it straight away; if the password changed, sign out and connect with the new one." else ""
             android.app.AlertDialog.Builder(this, theme)
                 .setTitle("Dexcom glucose")
                 .setMessage("Signed in as ${store.dexcomUser}." + (glucoseImpl.lastError?.let { "\n\nLast problem: $it" } ?: "") + note)
-                .setPositiveButton(if (paused) "Try again" else "Refresh now") { _, _ ->
+                .setPositiveButton(if (paused) "Try now" else "Refresh now") { _, _ ->
                     if (paused) glucoseImpl.tryAgain { m -> report(m); toast(m); glucoseImpl.start() }
                     else glucoseImpl.refresh { m -> report(m); toast(m) }
                 }
