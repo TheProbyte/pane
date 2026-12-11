@@ -48,6 +48,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private lateinit var glanceImpl: Glance
     private lateinit var chimeImpl: ChimeLink
     private lateinit var scratch: ScratchPad
+    internal lateinit var placer: PhotoPlacer
     /** Whether today's Daily Portrait pic is in (for its piece and the note on coming home). */
     private lateinit var portrait: DailyPortrait
     private var portraitNudgePending = false
@@ -324,6 +325,12 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             if (::undoPill.isInitialized) undoPill.show(msg, Retro.RING[1], action, if (act == null) 2500L else 5000L) { act?.invoke() }
         }
         root.addView(scratch, FrameLayout.LayoutParams(match, match))
+        placer = PhotoPlacer(this, store, { albumFiles() }) { changed ->
+            // The one showing now was moved: show it as it was left.
+            if (store.backdrop == 2 && store.albumCurrent in changed) useAlbumPhoto(store.albumCurrent)
+            if (changed.isNotEmpty()) status(if (changed.size == 1) "Placed 1 photo." else "Placed ${changed.size} photos.")
+        }
+        root.addView(placer, FrameLayout.LayoutParams(match, match))
         sheet.onAppMenu = { app, fromList -> openIconMenu(app, fromList) }
         root.addView(night, FrameLayout.LayoutParams(match, match))
         setContentView(root)
@@ -340,7 +347,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             addAction(Intent.ACTION_USER_PRESENT)
         }, Context.RECEIVER_NOT_EXPORTED)
         // A Settings page slides aside with the back gesture; anything open over Settings still closes first.
-        setup.covered = { widgetBar.isOpen || iconMenu.isOpen || lookEditor.isOpen || sheet.isOpen }
+        setup.covered = { widgetBar.isOpen || iconMenu.isOpen || lookEditor.isOpen || sheet.isOpen || placer.isOpen }
         setup.otherBack = { handleBack() }
         DebugHooks.handle(this, intent)
     }
@@ -354,6 +361,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             iconMenu.isOpen -> iconMenu.hide()
             tour.isOpen -> tour.hide()
             scratch.isOpen -> scratch.hide()
+            placer.isOpen -> placer.close()
             lookEditor.isOpen -> lookEditor.hide()
             calendar.isOpen && !sheet.isOpen && !setup.isShowing -> { if (!calendar.back()) calendar.close() }
             sheet.isOpen -> sheet.hide()
@@ -1249,6 +1257,12 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     // ---------------------------------------------------------------- photos that take turns
 
+    /** Place each photo: the album's photos one by one, full screen, to size and move. */
+    override fun placeAlbumPhotos() {
+        if (albumFiles().isEmpty()) { status("Add some photos first."); return }
+        placer.open(store.albumCurrent)
+    }
+
     override fun albumFiles(): List<File> =
         albumDir.listFiles { f -> f.isFile && f.name.endsWith(".jpg") }?.sortedBy { it.name } ?: emptyList()
 
@@ -1262,16 +1276,29 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     override fun removeAlbumPhoto(name: String) {
         File(albumDir, name).delete()
+        store.setAlbumPlace(name, null)
         if (store.albumCurrent == name) store.albumCurrent = ""
         if (setup.isShowing) setup.refreshAll()
     }
 
-    /** Shows album photo [name] as the backdrop (copied in, then everything follows as for any new photo). */
+    /**
+     * Shows album photo [name] as the backdrop (copied in, then everything follows as for any new photo). One
+     * that was placed (Place each photo) goes in already cut to the screen, sized and moved as it was left.
+     */
     override fun useAlbumPhoto(name: String) {
         val src = File(albumDir, name)
         if (!src.exists()) return
+        val place = store.albumPlace(name)
+        val (sw, sh) = HomeBackdrop.screenSize(this)
         Thread {
-            val ok = try { src.copyTo(backdropFile, overwrite = true); true } catch (e: Exception) { false }
+            val ok = try {
+                if (place != null && sw > 0 && sh > 0) {
+                    val raw = BitmapFactory.decodeFile(src.absolutePath) ?: throw IllegalStateException()
+                    val cut = Place.render(raw, sw, sh, place)
+                    backdropFile.outputStream().use { cut.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                } else src.copyTo(backdropFile, overwrite = true)
+                true
+            } catch (e: Throwable) { false }
             runOnUiThread {
                 if (!ok) return@runOnUiThread
                 store.albumCurrent = name

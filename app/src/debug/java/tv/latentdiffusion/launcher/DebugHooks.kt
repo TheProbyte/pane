@@ -70,6 +70,7 @@ object DebugHooks {
     private fun closeAll(a: MainActivity) {
         a.undoPill.dismiss()
         a.debugCloseLook()
+        if (a.placer.isOpen) a.placer.close()
         a.arc.closeHomeMenu()
         if (a.calendar.isOpen) a.calendar.closeNow()
         if (a.sheet.isOpen) a.sheet.hide()
@@ -173,6 +174,21 @@ object DebugHooks {
             "menu" -> a.arc.openHomeMenuAt(a.arc.width * 0.5f, a.arc.height * 0.4f)
             "undo" -> a.undoPill.show("Removed Camera", Retro.RING[1]) {}
             "look" -> a.openLookEditor()
+            "place" -> {
+                // Two made-up photos in the album (one wide, so there's a crop to see), then Place each photo.
+                val dir = File(a.filesDir, "album").apply { mkdirs() }
+                try {
+                    val tall = demoPhoto()
+                    val one = File(dir, "1.jpg")
+                    if (!one.exists()) one.outputStream().use { tall.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    val two = File(dir, "2.jpg")
+                    if (!two.exists()) {
+                        val wide = Bitmap.createBitmap(tall, 0, tall.height / 3, tall.width, tall.width * 2 / 3)
+                        two.outputStream().use { wide.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    }
+                } catch (e: Exception) { }
+                a.placeAlbumPhotos()
+            }
             else -> if (shot.startsWith("settings_")) {
                 a.openSettings()
                 a.setup.postDelayed({ a.setup.debugPage(shot.removePrefix("settings_").toIntOrNull() ?: 0) }, 600L)

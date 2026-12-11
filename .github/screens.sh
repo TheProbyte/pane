@@ -50,7 +50,7 @@ crashes() {
 
 shot welcome 8
 shot home 9
-for s in hold hold_ring search settings settings_0 settings_1 settings_2 calendar calendar_april menu undo look grain grain_dawn grain_sunset grain_night grain_hold grain_hold_ring; do
+for s in hold hold_ring search settings settings_0 settings_1 settings_2 calendar calendar_april menu undo look place grain grain_dawn grain_sunset grain_night grain_hold grain_hold_ring; do
   shot "$s"
 done
 # With the phone's animations off (Remove animations), everything should land at once and still look right.

@@ -65,6 +65,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         fun addAlbumPhotos()
         fun removeAlbumPhoto(name: String)
         fun useAlbumPhoto(name: String)
+        fun placeAlbumPhotos()
         /** Shows this morning's develop now (Settings closes first). */
         fun previewDevelop()
         fun fillRings(report: (String) -> Unit)
@@ -1013,6 +1014,9 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         }
         val change = linkRow({ "Change the photo" }, null, "picture image wallpaper") { actions.pickPhoto() }
         val album = albumRow()
+        val place = linkRow({ "Place each photo" }, {
+            if (actions.albumFiles().isEmpty()) "Add photos above first" else "Go through them full screen: pinch to size, drag to move"
+        }, "place move size resize zoom crop position fit album photos") { actions.placeAlbumPhotos() }
         val every = pillRow("Next photo", listOf("Off", "Each unlock", "Hourly", "Every 3 hours", "Daily", "Weekly"),
             "rotate change cycle interval wallpapers slideshow",
             sub = { if (actions.albumFiles().size < 2) "Add two or more photos above" else "It changes while the screen is off or you're in an app, so you never see it swap" },
@@ -1036,7 +1040,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         val develop = switchRow("Develop in the morning", { "The first unlock each day, home develops like a Polaroid" },
             "polaroid develop morning fade unlock instant film", get = { store.developMorning }, set = { store.developMorning = it })
         linkRow({ "See it develop" }, null, "preview polaroid develop") { actions.previewDevelop() }
-        photoRows = listOf(change, album, every, order, live, rain, behind)
+        photoRows = listOf(change, album, place, every, order, live, rain, behind)
         dayRow = day
         linkRow({ if (actions.liveWallpaperOn()) "Smooth home wallpaper: on" else "Turn on the smooth home wallpaper" },
             { "No zoom when you swipe home" }, "live wallpaper zoom smooth") { actions.setupLiveWallpaper(report()) }

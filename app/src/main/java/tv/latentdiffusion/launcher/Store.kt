@@ -163,6 +163,22 @@ class Store(ctx: Context) {
     var albumCurrent: String
         get() = prefs.getString("album_current", "") ?: ""
         set(v) = prefs.edit().putString("album_current", v).apply()
+    /**
+     * Where each album photo sits on the screen, if it was moved or sized (Place each photo): by file name,
+     * how far it's zoomed in past filling the screen (1 = just fills it), and the point of the photo at the
+     * screen's middle, as parts of its width and height. A photo with none is fitted as the Position setting says.
+     */
+    fun albumPlace(name: String): FloatArray? = try {
+        val a = org.json.JSONObject(prefs.getString("album_place", "{}") ?: "{}").optJSONArray(name)
+        if (a == null || a.length() < 3) null else FloatArray(3) { a.getDouble(it).toFloat() }
+    } catch (e: Exception) { null }
+
+    fun setAlbumPlace(name: String, p: FloatArray?) {
+        val o = try { org.json.JSONObject(prefs.getString("album_place", "{}") ?: "{}") } catch (e: Exception) { org.json.JSONObject() }
+        if (p == null) o.remove(name) else o.put(name, org.json.JSONArray().put(p[0].toDouble()).put(p[1].toDouble()).put(p[2].toDouble()))
+        prefs.edit().putString("album_place", o.toString()).apply()
+    }
+
     /** When the photo last changed (ms). */
     var albumAt: Long
         get() = prefs.getLong("album_at", 0L)
