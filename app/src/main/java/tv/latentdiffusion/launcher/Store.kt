@@ -159,6 +159,36 @@ class Store(ctx: Context) {
     var albumShuffle: Boolean
         get() = bool("album_shuffle", false)
         set(v) = setBool("album_shuffle", v)
+    /**
+     * Sets of photos kept to come back to: each its own album (up to 20), with a name and the photo it was
+     * showing when it was left. The first ("" , kept in "album") is always there.
+     */
+    data class PhotoSet(val id: String, val name: String, val current: String)
+
+    fun photoSets(): List<PhotoSet> {
+        val out = ArrayList<PhotoSet>()
+        try {
+            val a = org.json.JSONArray(prefs.getString("album_sets", "[]") ?: "[]")
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(PhotoSet(o.optString("id"), o.optString("name"), o.optString("current")))
+            }
+        } catch (e: Exception) { }
+        if (out.none { it.id == "" }) out.add(0, PhotoSet("", "My photos", ""))
+        return out
+    }
+
+    fun savePhotoSets(sets: List<PhotoSet>) {
+        val a = org.json.JSONArray()
+        for (s in sets) a.put(org.json.JSONObject().put("id", s.id).put("name", s.name).put("current", s.current))
+        prefs.edit().putString("album_sets", a.toString()).apply()
+    }
+
+    /** The set in use now ("" the first). */
+    var albumSet: String
+        get() = prefs.getString("album_set", "") ?: ""
+        set(v) = prefs.edit().putString("album_set", v).apply()
+
     /** The file name of the album photo showing now. */
     var albumCurrent: String
         get() = prefs.getString("album_current", "") ?: ""

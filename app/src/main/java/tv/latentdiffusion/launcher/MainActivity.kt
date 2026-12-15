@@ -93,7 +93,9 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     @Volatile private var backdropBlur: Bitmap? = null
     private val backdropFile by lazy { File(filesDir, "backdrop.jpg") }
     /** Photos that take turns as the backdrop. */
-    private val albumDir by lazy { File(filesDir, "album").apply { mkdirs() } }
+    /** The set in use's photos: the first set in "album", the others each in "sets/<id>". */
+    private val albumDir: File
+        get() = (if (store.albumSet.isEmpty()) File(filesDir, "album") else File(filesDir, "sets/${store.albumSet}")).apply { mkdirs() }
     /** This morning's develop is waiting for home to show. */
     private var developPending = false
 
@@ -331,6 +333,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             if (changed.isNotEmpty()) status(if (changed.size == 1) "Placed 1 photo." else "Placed ${changed.size} photos.")
         }
         root.addView(placer, FrameLayout.LayoutParams(match, match))
+        sweepPhotoSets()
         sheet.onAppMenu = { app, fromList -> openIconMenu(app, fromList) }
         root.addView(night, FrameLayout.LayoutParams(match, match))
         setContentView(root)
@@ -1263,6 +1266,70 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         placer.open(store.albumCurrent)
     }
 
+    override fun photoSets(): List<Store.PhotoSet> = store.photoSets()
+
+    /** Switches to another set: this one remembers the photo it was showing, the other shows the one it was. */
+    override fun switchPhotoSet(id: String) {
+        if (id == store.albumSet) return
+        val sets = store.photoSets().map { if (it.id == store.albumSet) it.copy(current = store.albumCurrent) else it }
+        val target = sets.firstOrNull { it.id == id } ?: return
+        store.savePhotoSets(sets)
+        store.albumSet = id
+        store.albumCurrent = ""
+        val files = albumFiles()
+        if (files.isNotEmpty()) useAlbumPhoto(files.firstOrNull { it.name == target.current }?.name ?: files.first().name)
+        if (setup.isShowing) setup.refreshAll()
+    }
+
+    /** A new, empty set, switched to, with the photo picker open to fill it. */
+    override fun newPhotoSet() {
+        val sets = store.photoSets()
+        if (sets.size >= SETS_MAX) { status("That's $SETS_MAX sets, the most it keeps. Delete one to make another."); return }
+        var n = sets.size + 1
+        while (sets.any { it.name == "Set $n" }) n++
+        val id = "s${System.currentTimeMillis()}"
+        store.savePhotoSets(sets + Store.PhotoSet(id, "Set $n", ""))
+        switchPhotoSet(id)
+        addAlbumPhotos()
+    }
+
+    override fun renamePhotoSet(id: String, name: String) {
+        store.savePhotoSets(store.photoSets().map { if (it.id == id) it.copy(name = name) else it })
+    }
+
+    /** Deletes a set (not the first); the pill's Undo brings it back, photos and all, until Bloom next starts. */
+    override fun deletePhotoSet(id: String) {
+        if (id.isEmpty()) return
+        val sets = store.photoSets()
+        val at = sets.indexOfFirst { it.id == id }
+        if (at < 0) return
+        val gone = sets[at]
+        if (store.albumSet == id) switchPhotoSet(sets[(at - 1).coerceAtLeast(0)].id)
+        store.savePhotoSets(store.photoSets().filter { it.id != id })
+        if (setup.isShowing) setup.refreshAll()
+        undoPill.show("Deleted ${gone.name.ifBlank { "the set" }}", Retro.RING[1]) {
+            val now = store.photoSets().toMutableList()
+            if (now.none { it.id == id }) now.add(at.coerceAtMost(now.size), gone)
+            store.savePhotoSets(now)
+            switchPhotoSet(id)
+            if (setup.isShowing) setup.refreshAll()
+        }
+    }
+
+    /** Sets deleted (and not brought back) lose their photos when Bloom next starts. */
+    private fun sweepPhotoSets() {
+        val keep = store.photoSets().map { it.id }.toSet()
+        val dir = File(filesDir, "sets")
+        Thread {
+            dir.listFiles()?.forEach { f ->
+                if (f.isDirectory && f.name !in keep) {
+                    f.listFiles()?.forEach { store.setAlbumPlace(it.name, null) }
+                    f.deleteRecursively()
+                }
+            }
+        }.start()
+    }
+
     override fun albumFiles(): List<File> =
         albumDir.listFiles { f -> f.isFile && f.name.endsWith(".jpg") }?.sortedBy { it.name } ?: emptyList()
 
@@ -2149,6 +2216,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         private const val REQ_ALBUM = 51
         /** The most photos that take turns. */
         private const val ALBUM_MAX = 20
+        /** As many sets of photos as it keeps. */
+        private const val SETS_MAX = 12
         private const val REQ_LOCATION = 43
         /** A wallpaper is being set (kept across a restart caused by new system colors). */
         @Volatile private var wallpaperBusy = false

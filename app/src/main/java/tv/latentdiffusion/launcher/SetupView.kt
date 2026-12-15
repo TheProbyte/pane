@@ -66,6 +66,11 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         fun removeAlbumPhoto(name: String)
         fun useAlbumPhoto(name: String)
         fun placeAlbumPhotos()
+        fun photoSets(): List<Store.PhotoSet>
+        fun switchPhotoSet(id: String)
+        fun newPhotoSet()
+        fun renamePhotoSet(id: String, name: String)
+        fun deletePhotoSet(id: String)
         /** Shows this morning's develop now (Settings closes first). */
         fun previewDevelop()
         fun fillRings(report: (String) -> Unit)
@@ -648,6 +653,103 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         return addRow(box, "Photos that take turns", "album rotate shuffle slideshow wallpapers rotation photos twenty")
     }
 
+    /**
+     * Sets of photos to come back to: one pill each (the one in use lit), then New set. Under them the set in
+     * use's name, to change by typing, and Delete (not for the first; the pill's Undo brings it back).
+     */
+    private fun setsRow(): View {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, dp(6))
+        }
+        box.addView(titleView("Sets"))
+        box.addView(subView().apply { text = "Keep groups of photos to come back to. Tap one to switch to it." })
+        val hs = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = OVER_SCROLL_NEVER
+        }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        hs.addView(row)
+        box.addView(hs)
+
+        val nameLine = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val name = EditText(context).apply {
+            typeface = Fonts.body
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextColor(Retro.INK)
+            setHintTextColor(Retro.FAINT)
+            hint = "Name this set"
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            background = null
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        nameLine.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val delete = TextView(context).apply {
+            text = "Delete"
+            typeface = Fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(Retro.RING[1])
+            setPadding(dp(14), dp(10), 0, dp(10))
+        }
+        nameLine.addView(delete)
+        box.addView(nameLine, lp().apply { topMargin = dp(8) })
+        box.addView(View(context).apply { setBackgroundColor(Retro.withAlpha(Retro.INK, 0.14f)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+
+        val chips = HashMap<String, TextView>()
+        var filling = false
+        fun chip(t: TextView, label: String) {
+            t.text = label
+            t.gravity = Gravity.CENTER
+            t.typeface = Fonts.bodyMedium
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            t.setPadding(dp(18), 0, dp(18), 0)
+        }
+        lateinit var fill: () -> Unit
+        fill = {
+            filling = true
+            row.removeAllViews()
+            chips.clear()
+            val cur = store.albumSet
+            for (set in actions.photoSets()) {
+                val t = TextView(context)
+                chip(t, set.name.ifBlank { "Untitled" })
+                if (set.id == cur) Lens.main(t) else Lens.plain(t)
+                t.setOnClickListener { tick(); actions.switchPhotoSet(set.id) }
+                chips[set.id] = t
+                row.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).apply { rightMargin = dp(8) })
+            }
+            val add = TextView(context)
+            chip(add, "+ New set")
+            Lens.plain(add)
+            add.setOnClickListener { tick(); actions.newPhotoSet() }
+            row.addView(add, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)))
+            val now = actions.photoSets().firstOrNull { it.id == cur }
+            if (!name.hasFocus()) name.setText(now?.name ?: "")
+            delete.visibility = if (cur.isEmpty()) GONE else VISIBLE
+            filling = false
+        }
+        name.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                if (filling) return
+                val n = e?.toString()?.trim() ?: ""
+                actions.renamePhotoSet(store.albumSet, n)
+                chips[store.albumSet]?.text = n.ifBlank { "Untitled" }
+            }
+        })
+        delete.setOnClickListener { tick(); name.clearFocus(); actions.deletePhotoSet(store.albumSet) }
+        fill()
+        refreshers.add { fill() }
+        return addRow(box, "Sets", "sets profiles groups collections albums save wallpapers photos switch")
+    }
+
     /** Ready-made home layouts: a little picture of each to tap. */
     private fun layoutRow() {
         val box = LinearLayout(context).apply {
@@ -1013,6 +1115,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             Unit
         }
         val change = linkRow({ "Change the photo" }, null, "picture image wallpaper") { actions.pickPhoto() }
+        val sets = setsRow()
         val album = albumRow()
         val place = linkRow({ "Place each photo" }, {
             if (actions.albumFiles().isEmpty()) "Add photos above first" else "Go through them full screen: pinch to size, drag to move"
@@ -1040,7 +1143,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         val develop = switchRow("Develop in the morning", { "The first unlock each day, home develops like a Polaroid" },
             "polaroid develop morning fade unlock instant film", get = { store.developMorning }, set = { store.developMorning = it })
         linkRow({ "See it develop" }, null, "preview polaroid develop") { actions.previewDevelop() }
-        photoRows = listOf(change, album, place, every, order, live, rain, behind)
+        photoRows = listOf(change, sets, album, place, every, order, live, rain, behind)
         dayRow = day
         linkRow({ if (actions.liveWallpaperOn()) "Smooth home wallpaper: on" else "Turn on the smooth home wallpaper" },
             { "No zoom when you swipe home" }, "live wallpaper zoom smooth") { actions.setupLiveWallpaper(report()) }
