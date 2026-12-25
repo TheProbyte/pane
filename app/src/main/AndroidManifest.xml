@@ -39,6 +39,8 @@
         <package android:name="com.latentdiffusion.dailyportrait" />
         <!-- Vault: keeping it up to date (it has no internet of its own). -->
         <package android:name="com.theprobyte.vault" />
+        <!-- Bug Tile: its glucose readings, so only one app signs in to Dexcom. -->
+        <package android:name="com.theprobyte.bugtile" />
     </queries>
 
     <application

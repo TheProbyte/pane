@@ -338,7 +338,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         sShowBattery = p.showBattery
         sShowMusic = p.showMusic
         sAnyFilled = p.anySlotFilled()
-        sGlucoseOn = p.dexcomUser != null && p.dexcomPass != null
+        sGlucoseOn = (p.dexcomUser != null && p.dexcomPass != null) || p.glucoseFromBug
+        gSpan = p.glucoseSpan
         sLow = p.glucoseLow
         sHigh = p.glucoseHigh
         if (p.verseMode != 0 && p.verseFor == p.verseMode) {
@@ -447,6 +448,10 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     private var gCardOpen = false
     private val gCardP = Spring(0f, 380f, 0.8f)
     private val gCardRect = RectF()
+    /** How far back the card looks (3, 6 or 24 hours), on its way there while it switches, and its three pills. */
+    private var gSpan = 3
+    private val gSpanP = Spring(3f, 190f, 0.92f)
+    private val gPills = Array(3) { RectF() }
     private var glucoseHold = false
     private var urgentPhase0 = 0L
 
@@ -846,8 +851,19 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         if (editingWidgets) { editor.onTouch(e); return true }
         if (homeMenu.onTouch(e)) return true
         if (gCardOpen) {
-            // Any touch closes the glucose card; the rest of that touch does nothing else.
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) { closeGlucoseCard(); swallow = true }
+            // A pill looks further back (or less); any other touch closes the glucose card, and does nothing else.
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                val i = gPills.indexOfFirst { e.x >= it.left - 4f * d && e.x <= it.right + 4f * d && e.y >= it.top - 8f * d && e.y <= it.bottom + 8f * d }
+                if (i < 0) { closeGlucoseCard(); swallow = true }
+                else if (G_SPANS[i] != gSpan) {
+                    buzz(TICK)
+                    gSpan = G_SPANS[i]
+                    host.prefs.glucoseSpan = gSpan
+                    gSpanP.to(gSpan.toFloat())
+                    host.glucose.lookBack(gSpan)
+                    invalidate()
+                }
+            }
             return true
         }
         if (mCardOpen) { onMusicTouch(e); return true }
@@ -1815,6 +1831,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         moving = puckArrive.step(dt, now) or moving
         moving = topArrive.step(dt, now) or moving
         moving = gCardP.step(dt, now) or moving
+        moving = gSpanP.step(dt, now) or moving
         moving = mCardP.step(dt, now) or moving
         moving = wCardP.step(dt, now) or moving
         moving = bCardP.step(dt, now) or moving
@@ -4332,6 +4349,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         gCardOpen = true
         gCardP.snap(0f)
         gCardP.to(1f)
+        gSpanP.snap(gSpan.toFloat())
         host.glucose.refresh()
         invalidate()
     }
@@ -4342,7 +4360,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         invalidate()
     }
 
-    /** Hold the glucose: the last three hours on a glass card, with your low and high lines. */
+    /** Hold the glucose: the last 3, 6 or 24 hours on a glass card, with your low and high lines. */
     private fun drawGlucoseCard(c: Canvas) {
         val p = gCardP.value
         if (p <= 0.01f) return
@@ -4352,7 +4370,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         val left = padX - 14f * d
         val right = width - padX + 14f * d
-        val h = 230f * d
+        val h = 282f * d
         val top = fitTop((if (glucoseRect.isEmpty) topY + 150f * d else glucoseRect.bottom) + 16f * d, h,
             if (glucoseRect.isEmpty) topY + 134f * d else glucoseRect.top)
         gCardRect.set(left, top, right, top + h)
@@ -4363,14 +4381,19 @@ class ArcView(context: Context, private val host: Host) : View(context) {
 
         // Header: what this is, and the number now
         hintPaint.color = Retro.withAlpha(Retro.DIM, a)
-        c.drawText("GLUCOSE · LAST 3 HOURS", left + 20f * d, top + 30f * d, hintPaint)
+        c.drawText(G_TITLES[G_SPANS.indexOf(gSpan).coerceAtLeast(0)], left + 20f * d, top + 30f * d, hintPaint)
         val v = gl.value
         val age = if (v == null) "" else {
             val m = ((System.currentTimeMillis() - gl.takenAt) / 60000L).toInt()
             if (m <= 0) "just now" else "$m min ago"
         }
         hintPaint.color = Retro.withAlpha(Retro.FAINT, a)
-        c.drawText(age.uppercase(), left + 20f * d, top + 48f * d, hintPaint)
+        // How old the number is, and how much of the time shown was between your lines.
+        var within = 0
+        var seen = 0
+        val back = System.currentTimeMillis() - gSpan * 3600_000L
+        for (pt in gl.history) if (pt.first >= back) { seen++; if (pt.second in sLow..sHigh) within++ }
+        c.drawText(age.uppercase() + (if (seen >= 6) "  ·  ${within * 100 / seen}% IN RANGE" else ""), left + 20f * d, top + 48f * d, hintPaint)
         catPaint.textAlign = Paint.Align.RIGHT
         catPaint.color = Retro.withAlpha(glucoseColor(v), a)
         c.drawText(if (v == null) "– –" else "$v ${Glucose.arrow(gl.trend)}".trim(), right - 20f * d, top + 44f * d, catPaint)
@@ -4380,14 +4403,15 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val gx0 = left + 20f * d
         val gx1 = right - 40f * d
         val gy0 = top + 70f * d
-        val gy1 = top + h - 38f * d
+        val gy1 = top + h - 90f * d
         val hist = gl.history
         val nowMs = System.currentTimeMillis()
-        val span = 3L * 3600 * 1000
+        // Switching between them the line draws in or stretches out, rather than jumping.
+        val span = (gSpanP.value.coerceIn(2f, 26f) * 3600_000f).toLong()
         val tMin = nowMs - span
         var hiV = sHigh + 40
         var loV = 40
-        for (pt in hist) { hiV = max(hiV, pt.second + 15); loV = min(loV, pt.second - 10) }
+        for (pt in hist) if (pt.first >= tMin) { hiV = max(hiV, pt.second + 15); loV = min(loV, pt.second - 10) }
         val vmax = hiV.coerceAtMost(420).toFloat()
         val vmin = loV.coerceAtLeast(30).toFloat()
         fun yOf(g: Float) = gy1 - (g - vmin) / (vmax - vmin) * (gy1 - gy0)
@@ -4409,13 +4433,13 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             fill.color = Retro.withAlpha(Retro.INK, 0.07f * a)
             c.drawRect(x - 0.5f * d, gy0, x + 0.5f * d, gy1, fill)
             hintPaint.color = Retro.withAlpha(Retro.FAINT, a)
-            c.drawText(if (k == 3) "NOW" else "${3 - k}H", x, gy1 + 24f * d, hintPaint)
+            c.drawText(if (k == 3) "NOW" else "${gSpan * (3 - k) / 3}H", x, gy1 + 24f * d, hintPaint)
         }
         if (hist.isEmpty()) {
             datePaint.textAlign = Paint.Align.CENTER
             datePaint.textSize = 14f * d
             datePaint.color = Retro.withAlpha(Retro.DIM, a)
-            c.drawText(if (gl.value == null) "Waiting for Dexcom…" else "No readings in the last 3 hours", (gx0 + gx1) / 2f, (gy0 + gy1) / 2f, datePaint)
+            c.drawText(if (gl.value == null) "Waiting for a reading…" else "No readings in the last $gSpan hours", (gx0 + gx1) / 2f, (gy0 + gy1) / 2f, datePaint)
             datePaint.textAlign = Paint.Align.LEFT
             datePaint.textSize = 16f * d
         } else {
@@ -4432,12 +4456,26 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             stroke.color = Retro.withAlpha(Retro.INK, 0.35f * a)
             stroke.strokeWidth = 1.5f * d
             c.drawPath(graphPath, stroke)
+            // Over a whole day the dots are closer together, so they're smaller.
+            val dotR = (3.6f - 0.09f * gSpanP.value).coerceIn(1.4f, 3f) * d
             for (pt in hist) {
                 val x = xOf(pt.first)
                 if (x < gx0 - 2f * d || x > reveal) continue
                 fill.color = Retro.withAlpha(glucoseColor(pt.second), a)
-                c.drawCircle(x, yOf(pt.second.toFloat()), 3f * d, fill)
+                c.drawCircle(x, yOf(pt.second.toFloat()), dotR, fill)
             }
+        }
+        // How far back, along the bottom.
+        val pw = (right - left - 40f * d - 16f * d) / 3f
+        for (i in 0 until 3) {
+            val r = gPills[i]
+            val l = left + 20f * d + i * (pw + 8f * d)
+            r.set(l, top + h - 52f * d, l + pw, top + h - 18f * d)
+            val on = G_SPANS[i] == gSpan
+            fill.color = Retro.withAlpha(Retro.INK, (if (on) 0.18f else 0.06f) * a)
+            c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, fill)
+            hintPaint.color = Retro.withAlpha(if (on) Retro.INK else Retro.DIM, a)
+            c.drawText(G_NAMES[i], r.centerX(), r.centerY() + hintPaint.textSize * 0.36f, hintPaint)
         }
         hintPaint.textAlign = Paint.Align.LEFT
         c.restore()
@@ -4780,6 +4818,9 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     }
 
     companion object {
+        private val G_SPANS = intArrayOf(3, 6, 24)
+        private val G_NAMES = arrayOf("3 HOURS", "6 HOURS", "24 HOURS")
+        private val G_TITLES = arrayOf("GLUCOSE · LAST 3 HOURS", "GLUCOSE · LAST 6 HOURS", "GLUCOSE · LAST 24 HOURS")
         private const val TICK = 0
         private const val LONG = 1
         private const val CONFIRM = 2

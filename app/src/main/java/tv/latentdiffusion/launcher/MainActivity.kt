@@ -222,7 +222,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         checkWallpaper()
         glanceImpl = Glance(this, store) { if (::arc.isInitialized) arc.invalidate() }
         chimeImpl = ChimeLink(this) { if (::arc.isInitialized) arc.invalidate() }
-        glucoseImpl = Glucose(store) { onGlucose() }
+        glucoseImpl = Glucose(applicationContext, store) { onGlucose() }
         portrait = DailyPortrait(this) {
             if (::arc.isInitialized) arc.invalidate()
             // Just came home: maybe the little note, once things have settled.
@@ -1945,7 +1945,16 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             val note = if (paused) "\n\nDexcom turned the login down. It says \"wrong password\" during a short lockout too, " +
                 "so Pane leaves it alone and tries again by itself at $at (then further apart, until Dexcom lets it in). " +
                 "Try now does it straight away; if the password changed, sign out and connect with the new one." else ""
-            ask.show("Dexcom glucose", "Signed in as ${store.dexcomUser}." + (glucoseImpl.lastError?.let { "\n\nLast problem: $it" } ?: "") + note, listOf(
+            if (!glucoseImpl.signedIn) {
+                ask.show("Glucose from Bug Tile", "Bug Tile asks Dexcom, and Pane shows what it gets, so only one app signs in." +
+                    (glucoseImpl.lastError?.let { "\n\nLast problem: $it" } ?: ""), listOf(
+                    Ask.Button("Turn off") { glucoseImpl.stop(); glucoseImpl.signOut(); report("Glucose is off."); true },
+                    Ask.Button("Refresh", main = true) { glucoseImpl.refresh { m -> report(m); toast(m) }; true },
+                ))
+                return
+            }
+            val bug = if (glucoseImpl.viaBug) "\n\nReadings are coming from Bug Tile, so only one app signs in to Dexcom. Pane asks Dexcom itself only if Bug Tile stops." else ""
+            ask.show("Dexcom glucose", "Signed in as ${store.dexcomUser}." + bug + (glucoseImpl.lastError?.let { "\n\nLast problem: $it" } ?: "") + note, listOf(
                 Ask.Button("Sign out") {
                     glucoseImpl.stop()
                     glucoseImpl.signOut()
@@ -1966,13 +1975,18 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
         ask.show("Show glucose on home", "Uses Dexcom Share with the account of the person wearing the sensor (Share must be on in the Dexcom app). " +
             "The password is encrypted on this phone. Unofficial and for glancing only; use the Dexcom app or meter for decisions.",
-            listOf(Ask.Button("Cancel"), Ask.Button("Connect", main = true) {
+            listOf(if (!BugTile.there(this)) Ask.Button("Cancel") else Ask.Button("Use Bug Tile") {
+                store.glucoseFromBug = true
+                glucoseImpl.refresh { msg -> report(msg); toast(msg); glucoseImpl.start() }
+                true
+            }, Ask.Button("Connect", main = true) {
                 val u = user.text.toString().trim()
                 val pw = pass.text.toString()
                 if (u.isEmpty() || pw.isEmpty()) { toast("Enter both the username and password."); return@Button false }
                 store.dexcomUser = u
                 store.dexcomPass = try { Secret.encrypt(pw) } catch (e: Exception) { null }
                 if (store.dexcomPass == null) { toast("Couldn't store the password securely on this phone."); return@Button false }
+                store.glucoseFromBug = false
                 glucoseImpl.credentialsChanged()
                 report("Connecting to Dexcom…")
                 glucoseImpl.refresh { msg ->

@@ -329,6 +329,15 @@ class Store(ctx: Context) {
         get() = prefs.getString("weather_app", null)
         set(v) = put("weather_app", v)
 
+    /** Glucose comes from Bug Tile, with no Dexcom login here. */
+    var glucoseFromBug: Boolean
+        get() = prefs.getBoolean("glucose_bug", false)
+        set(v) = setBool("glucose_bug", v)
+    /** How far back the glucose card looks: 3, 6 or 24 hours. */
+    var glucoseSpan: Int
+        get() = int("glucose_span", 3)
+        set(v) = setInt("glucose_span", v)
+
     // Dexcom Share (the sharer's own account); the password is stored encrypted (see Secret).
     var dexcomUser: String?
         get() = prefs.getString("dexcom_user", null)

@@ -1748,7 +1748,7 @@ class HomePieces(private val view: View, private val env: Env) {
         val t0 = now - 3L * 60 * 60 * 1000
         var vmin = (gl.low - 20).toFloat()
         var vmax = (gl.high + 20).toFloat()
-        for ((_, v) in hist) { vmin = min(vmin, v - 10f); vmax = max(vmax, v + 10f) }
+        for ((t, v) in hist) { if (t < t0) continue; vmin = min(vmin, v - 10f); vmax = max(vmax, v + 10f) }
         fun yOf(v: Float) = h - 4f * d - (v - vmin) / (vmax - vmin) * (h - 8f * d)
         fun xOf(t: Long) = (t - t0).toFloat() / (now - t0) * gx1
         // Your in-range band.

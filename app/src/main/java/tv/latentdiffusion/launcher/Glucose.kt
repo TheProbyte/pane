@@ -1,5 +1,7 @@
 package tv.latentdiffusion.launcher
 
+import android.content.Context
+import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
@@ -54,7 +56,7 @@ object Secret {
  * own Dexcom account. US servers, mg/dL. Polls every 5 minutes while the home screen is showing.
  * Unofficial: Dexcom can change it. For glancing only, not for treatment decisions.
  */
-class Glucose(private val store: Store, private val onChange: () -> Unit) {
+class Glucose(private val ctx: Context, private val store: Store, private val onChange: () -> Unit) {
 
     var value: Int? = null
         private set
@@ -66,7 +68,7 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
     var lastError: String? = null
         private set
 
-    /** Readings from the last three hours, oldest first: (time ms, mg/dL). */
+    /** Readings from the last three hours (a whole day once you've looked that far back), oldest first: (time ms, mg/dL). */
     @Volatile var history: List<Pair<Long, Int>> = emptyList()
         private set
 
@@ -142,6 +144,24 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
         store.dexcomLast = JSONObject().put("v", v).put("t", trend).put("at", takenAt).put("h", h).toString()
     }
 
+    /** The number on screen came from Bug Tile, so Pane isn't signing in to Dexcom at all. */
+    @Volatile var viaBug = false
+        private set
+    /** The Bug Tile login seen to be the same person as the one here (its fingerprint), so its readings stand in. */
+    @Volatile private var sameAs: String? = null
+    /** How many hours back [history] is complete. */
+    @Volatile private var wide = 0
+    private var watchingBug = false
+    /** Bug Tile just got a new reading: here it is, seconds later. */
+    private val bugWatch = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) { if (running && (viaBug || store.glucoseFromBug)) refresh() }
+    }
+
+    /** The glucose card opened, or switched to a longer look back. */
+    fun lookBack(hours: Int) {
+        if (hours > wide || !fresh) refresh()
+    }
+
     private fun forgetSession() {
         session = null
         store.dexcomSession = null
@@ -156,7 +176,7 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
         if (!running || authFailed) return
         val now = System.currentTimeMillis()
         // Not allowed to sign in yet (cooling off after a "no", or a sign-in moments ago): wait for that first.
-        val gate = maxOf(retryAt, if (session == null) store.dexcomLoginAt + LOGIN_GAP else 0L)
+        val gate = if (viaBug) 0L else maxOf(retryAt, if (session == null) store.dexcomLoginAt + LOGIN_GAP else 0L)
         if (gate > now) {
             main.postDelayed(loop, maxOf(15_000L, gate - now + 1_000L))
             return
@@ -175,12 +195,18 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
         main.postDelayed(loop, wait.coerceIn(15_000L, 6L * 60 * 1000))
     }
 
-    val enabled get() = store.dexcomUser != null && store.dexcomPass != null
+    /** Signed in to Dexcom here. */
+    val signedIn get() = store.dexcomUser != null && store.dexcomPass != null
+    val enabled get() = signedIn || store.glucoseFromBug
 
     fun start() {
         if (running || authFailed) return
         running = true
         main.removeCallbacks(loop)
+        if (!watchingBug && BugTile.there(ctx)) try {
+            ctx.contentResolver.registerContentObserver(BugTile.URI, false, bugWatch)
+            watchingBug = true
+        } catch (e: Exception) { }
         // Coming back to the home screen: fetch now only if a newer reading is probably waiting.
         if (System.currentTimeMillis() - takenAt > 5L * 60 * 1000 + 20_000L || value == null) main.post(loop) else scheduleNext()
     }
@@ -188,6 +214,10 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
     fun stop() {
         running = false
         main.removeCallbacks(loop)
+        if (watchingBug) {
+            ctx.contentResolver.unregisterContentObserver(bugWatch)
+            watchingBug = false
+        }
     }
 
     /** A new login was entered: allowed to try again. */
@@ -197,6 +227,12 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
         store.dexcomAccount = null
         failures = 0
         forgetSession()
+        // A different login can be a different person: nothing of the last one's carries over.
+        sameAs = null
+        viaBug = false
+        wide = 0
+        value = null
+        history = emptyList()
     }
 
     /** "Try again" after Dexcom turned it down: same saved login, one fresh attempt now. */
@@ -218,6 +254,10 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
         store.dexcomPass = null
         store.dexcomAccount = null
         store.dexcomLast = null
+        store.glucoseFromBug = false
+        sameAs = null
+        viaBug = false
+        wide = 0
         clearStrikes()
         forgetSession()
         value = null
@@ -238,7 +278,8 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
                 if (store.dexcomStrikes != 0 || retryAt != 0L) clearStrikes()
                 saveLast()
                 val v = value
-                if (v == null) "Signed in to Dexcom, but there's no reading from the last 24 hours. Check that Share is on in the Dexcom app."
+                if (viaBug) "From Bug Tile: $v mg/dL ${arrow(trend)}"
+                else if (v == null) "Signed in to Dexcom, but there's no reading from the last 24 hours. Check that Share is on in the Dexcom app."
                 else "Connected: $v mg/dL ${arrow(trend)}"
             } catch (e: TooSoon) {
                 // Not an error: just holding off so sign-ins don't pile up. scheduleNext waits for the right moment.
@@ -273,7 +314,37 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
         }.start()
     }
 
+    /** The newest readings from Bug Tile, if it has them and they're the right person's. */
+    private fun fromBug(): Boolean {
+        if (!BugTile.there(ctx)) return false
+        val now = System.currentTimeMillis()
+        val got = BugTile.read(ctx, now - DAY) ?: return false
+        if (signedIn) {
+            val same = got.who == BugTile.fingerprint(store.dexcomUser ?: "") || got.who == sameAs || matches(got.all)
+            if (same) sameAs = got.who
+            // Someone else's, or Bug Tile has fallen behind: Pane asks Dexcom itself.
+            if (!same || now - got.all.first().time > 11L * 60 * 1000) return false
+        } else if (!store.glucoseFromBug) return false
+        history = got.all.map { it.time to it.value }.sortedBy { it.first }
+        wide = 24
+        val r = got.all.first()
+        value = r.value
+        trend = r.trend
+        takenAt = r.time
+        return true
+    }
+
+    /** Whether these are the readings already here: at least 6 at the same moments, every one the same number. */
+    private fun matches(bug: List<BugTile.Reading>): Boolean {
+        val mine = history.associate { it.first / 60_000L to it.second }
+        val both = bug.mapNotNull { r -> mine[r.time / 60_000L]?.let { it == r.value } }
+        return both.size >= 6 && both.all { it }
+    }
+
     private fun fetch() {
+        viaBug = fromBug()
+        if (viaBug) return
+        if (!signedIn) throw IllegalStateException("Bug Tile has no readings to share. Open it and check it's signed in.")
         if (session == null) login()
         try {
             readLatest()
@@ -325,14 +396,23 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
     private fun timeOf(r: JSONObject) = Regex("\\d+").find(r.optString("WT"))?.value?.toLongOrNull() ?: System.currentTimeMillis()
 
     private fun readLatest() {
-        // The last three hours in one go: the newest is the number on screen, the rest feed the graph.
-        var arr = read(180, 40)
-        val points = ArrayList<Pair<Long, Int>>()
+        // As far back as the card looks, once; then only what's new since the last one (with a little overlap),
+        // added to what's here. The newest is the number on screen, the rest feed the graph.
+        val now = System.currentTimeMillis()
+        val hours = store.glucoseSpan.coerceIn(3, 24)
+        val newest = history.lastOrNull()?.first ?: 0L
+        val since = ((now - newest) / 60_000L + 15L)
+        val whole = wide < hours || since > hours * 60L
+        val minutes = if (whole) hours * 60 else since.toInt()
+        var arr = read(minutes, minutes / 5 + 4)
+        val points = HashMap<Long, Int>()
+        if (!whole) for ((t, v) in history) if (t > now - DAY) points[t] = v
         for (k in 0 until arr.length()) {
             val r = arr.getJSONObject(k)
-            points.add(timeOf(r) to r.optInt("Value"))
+            points[timeOf(r)] = r.optInt("Value")
         }
-        history = points.sortedBy { it.first }
+        history = points.toList().sortedBy { it.first }
+        if (whole) wide = hours
         if (arr.length() == 0) arr = read(1440, 1)
         if (arr.length() == 0) { value = null; return }
         val r = arr.getJSONObject(0)
@@ -376,6 +456,7 @@ class Glucose(private val store: Store, private val onChange: () -> Unit) {
     companion object {
         private const val BASE = "https://share2.dexcom.com/ShareWebServices/Services"
         private const val APP_ID = "d89443d2-327c-4a6f-89e5-496bbb0317db"
+        private const val DAY = 24L * 3600 * 1000
         private const val NULL_ID = "00000000-0000-0000-0000-000000000000"
         private val FALLING = setOf("SingleDown", "DoubleDown", "6", "7")
         /** The shortest time between two sign-ins. With the session kept across updates, real sign-ins are rare. */
