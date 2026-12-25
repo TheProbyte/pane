@@ -45,6 +45,8 @@ class LookEditor(
         /** A slider is being dragged (true) or was let go (false). */
         fun adjusting(on: Boolean)
         fun photoIsTall(): Boolean?
+        /** The photo showing is one of several in a set (so it can have a look of its own). */
+        fun photoInSet(): Boolean
         fun closed()
     }
 
@@ -177,6 +179,11 @@ class LookEditor(
         content.removeAllViews()
         when (tab) {
             0 -> {
+                if (listener.photoInSet()) content.addView(pills("Dim, blur and color change", listOf("This photo", "Every photo"), { if (store.lookPerPhoto) 0 else 1 }) {
+                    // Every photo: the look showing now becomes everyone's.
+                    store.lookPerPhoto = it == 0
+                    if (it == 1) { store.clearPhotoLooks(); store.lookBase = store.lookNow }
+                })
                 content.addView(slider("Dim", 0, 80, { store.bdDim }, { if (it <= 0) "Off" else "$it%" }) { v, _ ->
                     store.bdDim = v
                     listener.lookChanged(false)

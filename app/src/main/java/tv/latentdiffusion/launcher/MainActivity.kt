@@ -260,6 +260,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             override fun previewWeather(mode: Int) { arc.previewWeather = mode }
             override fun adjusting(on: Boolean) { arc.liveAdjusting = on }
             override fun photoIsTall(): Boolean? = this@MainActivity.photoIsTall()
+            override fun photoInSet() = store.backdrop == 2 && store.albumCurrent.isNotEmpty() && albumFiles().size > 1
             override fun closed() {
                 arc.previewLook = false
                 arc.previewWeather = -1
@@ -1786,7 +1787,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     }
 
     override fun refreshWeatherIfOld() {
-        if (glanceImpl.weatherAge > 20L * 60 * 1000 || glanceImpl.hours.isEmpty()) glanceImpl.refreshWeather(true)
+        if (glanceImpl.weatherAge > 20L * 60 * 1000 || glanceImpl.hours.isEmpty() || glanceImpl.days.isEmpty()) glanceImpl.refreshWeather(true)
     }
 
     override fun openVerse() {

@@ -3754,7 +3754,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         invalidate()
     }
 
-    /** Hold the weather: the next 12 hours as a temperature line, with rain chances underneath. */
+    /** Hold the weather: now, the next 12 hours (skies, a temperature line, rain chances), and the 5 days after today. */
     private fun drawWeatherCard(c: Canvas) {
         val p = wCardP.value
         if (p <= 0.01f) return
@@ -3764,7 +3764,10 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         val left = padX - 14f * d
         val right = width - padX + 14f * d
-        val h = 236f * d
+        val days = g.days
+        val rowH = 33f * d
+        val hoursH = 252f * d
+        val h = if (days.isEmpty()) hoursH else hoursH + rowH * days.size + 18f * d
         val top = fitTop(wCardTop, h, wAnchorTop)
         wCardRect.set(left, top, right, top + h)
         c.save()
@@ -3780,11 +3783,12 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             c.drawText("H $hi° · L $lo°", right - 20f * d, top + 30f * d, hintPaint)
             hintPaint.textAlign = Paint.Align.LEFT
         }
+        WeatherArt.draw(c, g.nowCode, g.isDay, left + 36f * d, top + 58f * d, 32f * d, a)
         catPaint.textAlign = Paint.Align.LEFT
         catPaint.color = Retro.withAlpha(Retro.INK, a)
-        c.drawText(g.weather ?: "–", left + 20f * d, top + 66f * d, catPaint)
+        c.drawText(g.weather ?: "–", left + (if (g.nowCode >= 0) 62f else 20f) * d, top + 66f * d, catPaint)
         catPaint.textAlign = Paint.Align.CENTER
-        val hours = g.hours.take(13)
+        val hours = g.hours
         if (hours.size < 2) {
             datePaint.textAlign = Paint.Align.CENTER
             datePaint.textSize = 14f * d
@@ -3795,20 +3799,21 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             c.restore()
             return
         }
+        val n = min(13, hours.size)
         val gx0 = left + 30f * d
         val gx1 = right - 30f * d
-        val gy0 = top + 102f * d
-        val gy1 = top + 160f * d
+        val gy0 = top + 132f * d
+        val gy1 = top + 176f * d
         var tMin = Int.MAX_VALUE
         var tMax = Int.MIN_VALUE
-        for (hh in hours) { tMin = min(tMin, hh.temp); tMax = max(tMax, hh.temp) }
+        for (i in 0 until n) { tMin = min(tMin, hours[i].temp); tMax = max(tMax, hours[i].temp) }
         val span = max(4, tMax - tMin).toFloat()
-        fun xAt(i: Int) = gx0 + (gx1 - gx0) * i / (hours.size - 1).toFloat()
+        fun xAt(i: Int) = gx0 + (gx1 - gx0) * i / (n - 1).toFloat()
         fun yAt(t: Int) = gy1 - (t - tMin) / span * (gy1 - gy0)
         // The line draws itself left to right as the card opens.
         val reveal = gx0 + (gx1 - gx0) * a
         graphPath.reset()
-        for (i in hours.indices) {
+        for (i in 0 until n) {
             val x = xAt(i)
             if (x > reveal + 1f) break
             val y = yAt(hours[i].temp)
@@ -3818,7 +3823,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         stroke.strokeWidth = 2f * d
         c.drawPath(graphPath, stroke)
         hintPaint.textAlign = Paint.Align.CENTER
-        for (i in hours.indices) {
+        val rainY = gy1 + 34f * d
+        for (i in 0 until n) {
             val hh = hours[i]
             val x = xAt(i)
             if (x > reveal + 1f) break
@@ -3826,24 +3832,66 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             fill.color = Retro.withAlpha(Retro.INK, a)
             c.drawCircle(x, y, (if (i == 0) 3.5f else 2.5f) * d, fill)
             if (i % 3 == 0) {
+                WeatherArt.draw(c, hh.code, hh.day, x, top + 98f * d, 22f * d, a)
                 hintPaint.color = Retro.withAlpha(Retro.INK, a)
                 c.drawText("${hh.temp}°", x, y - 10f * d, hintPaint)
                 hintPaint.color = Retro.withAlpha(Retro.FAINT, a)
-                c.drawText(hh.label, x, top + h - 20f * d, hintPaint)
+                c.drawText(hh.label, x, top + 236f * d, hintPaint)
             }
             // Rain chance: a small bar under the line.
             if (hh.rain >= 10) {
-                val bh = 22f * d * hh.rain / 100f
+                val bh = 20f * d * hh.rain / 100f
                 fill.color = Retro.withAlpha(Retro.RETRO_RING[2], 0.75f * a)
-                c.drawRoundRect(x - 3f * d, gy1 + 36f * d - bh, x + 3f * d, gy1 + 36f * d, 2f * d, 2f * d, fill)
+                c.drawRoundRect(x - 3f * d, rainY - bh, x + 3f * d, rainY, 2f * d, 2f * d, fill)
                 if (i % 3 == 0) {
                     hintPaint.color = Retro.withAlpha(Retro.RETRO_RING[2], a)
-                    c.drawText("${hh.rain}%", x, gy1 + 36f * d - bh - 4f * d, hintPaint)
+                    c.drawText("${hh.rain}%", x, rainY - bh - 4f * d, hintPaint)
                 }
             }
         }
         hintPaint.textAlign = Paint.Align.LEFT
+        if (days.isNotEmpty()) drawWeatherDays(c, days, left, right, top + hoursH, rowH, a)
         c.restore()
+    }
+
+    /** The days ahead, a line each: its name, sky and rain chance, then low to high as a bar on the week's scale. */
+    private fun drawWeatherDays(c: Canvas, days: List<Glance.Day>, left: Float, right: Float, top: Float, rowH: Float, a: Float) {
+        fill.color = Retro.withAlpha(Retro.INK, 0.09f * a)
+        c.drawRect(left + 20f * d, top, right - 20f * d, top + 1f * d, fill)
+        var wMin = Int.MAX_VALUE
+        var wMax = Int.MIN_VALUE
+        for (day in days) { wMin = min(wMin, day.low); wMax = max(wMax, day.high) }
+        val span = max(1, wMax - wMin).toFloat()
+        val bx0 = left + 178f * d
+        val bx1 = right - 54f * d
+        datePaint.textSize = 14.5f * d
+        for ((k, day) in days.withIndex()) {
+            // One after another, just behind the line above.
+            val ra = ((a - 0.12f * k) / (1f - 0.12f * days.size)).coerceIn(0f, 1f)
+            val cy = top + 10f * d + rowH * (k + 0.5f)
+            val base = cy + 5f * d
+            datePaint.textAlign = Paint.Align.LEFT
+            datePaint.color = Retro.withAlpha(Retro.INK, ra)
+            c.drawText(day.label, left + 20f * d, base, datePaint)
+            WeatherArt.draw(c, day.code, true, left + 80f * d, cy, 22f * d, ra)
+            if (day.rain >= 20) {
+                hintPaint.color = Retro.withAlpha(Retro.RETRO_RING[2], ra)
+                c.drawText("${day.rain}%", left + 98f * d, base - 1f * d, hintPaint)
+            }
+            datePaint.textAlign = Paint.Align.RIGHT
+            datePaint.color = Retro.withAlpha(Retro.DIM, ra)
+            c.drawText("${day.low}°", bx0 - 9f * d, base, datePaint)
+            datePaint.color = Retro.withAlpha(Retro.INK, ra)
+            c.drawText("${day.high}°", right - 20f * d, base, datePaint)
+            fill.color = Retro.withAlpha(Retro.INK, 0.10f * ra)
+            c.drawRoundRect(bx0, cy - 2.5f * d, bx1, cy + 2.5f * d, 2.5f * d, 2.5f * d, fill)
+            val x0 = bx0 + (bx1 - bx0) * (day.low - wMin) / span
+            val x1 = (bx0 + (bx1 - bx0) * (day.high - wMin) / span).coerceAtLeast(x0 + 5f * d)
+            fill.color = Retro.withAlpha(Retro.RING[1], 0.85f * ra)
+            c.drawRoundRect(x0, cy - 2.5f * d, x0 + (x1 - x0) * ra, cy + 2.5f * d, 2.5f * d, 2.5f * d, fill)
+        }
+        datePaint.textAlign = Paint.Align.LEFT
+        datePaint.textSize = 16f * d
     }
 
     // ---------------------------------------------------------------- music card
@@ -3956,34 +4004,56 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val left = padX - 14f * d
         val right = width - padX + 14f * d
         val seek = g.canSeek
-        val h = (if (seek) 236f else 196f) * d
+        val pic = g.art
+        val h = ((if (seek) 236f else 196f) + (if (pic != null) 22f else 0f)) * d
         val top = fitTop(mCardTop, h, mAnchorTop)
         mCardRect.set(left, top, right, top + h)
         c.save()
         val sc = 0.9f + 0.1f * p
         c.scale(sc, sc, mCardPivot, mCardRect.top)
         drawGlassPanel(c, mCardRect, 26f * d, a)
+        // The album's color washes through the glass from its picture, and the picture sits at the left.
+        val tint = if (pic != null && g.artColor != 0) g.artColor else Retro.RING[1]
+        val tx = if (pic != null) left + 104f * d else left + 20f * d
+        if (pic != null) {
+            if (g.artColor != 0) {
+                washPaint.shader = artWash(tint)
+                washM.setScale(mCardRect.width() * 1.05f, mCardRect.width() * 1.05f)
+                washM.postTranslate(left + 56f * d, top + 56f * d)
+                washPaint.shader.setLocalMatrix(washM)
+                washPaint.alpha = (255 * a).toInt()
+                c.drawRoundRect(mCardRect, 26f * d, 26f * d, washPaint)
+            }
+            val side = 68f * d
+            val sh = artShader?.takeIf { artOf === pic } ?: BitmapShader(pic, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also { artShader = it; artOf = pic }
+            washM.setScale(side / pic.width, side / pic.height)
+            washM.postTranslate(left + 20f * d, top + 22f * d)
+            sh.setLocalMatrix(washM)
+            artPaint.shader = sh
+            artPaint.alpha = (255 * a).toInt()
+            c.drawRoundRect(left + 20f * d, top + 22f * d, left + 20f * d + side, top + 22f * d + side, 14f * d, 14f * d, artPaint)
+        }
         hintPaint.color = Retro.withAlpha(Retro.DIM, a)
-        c.drawText(if (g.playing) "NOW PLAYING" else "PAUSED", left + 20f * d, top + 30f * d, hintPaint)
+        c.drawText(if (g.playing) "NOW PLAYING" else "PAUSED", tx, top + (if (pic != null) 36f else 30f) * d, hintPaint)
         datePaint.textSize = 19f * d
         datePaint.color = Retro.withAlpha(Retro.INK, a)
-        val title = ell(g.trackTitle ?: "Nothing playing", datePaint, mCardRect.width() - 40f * d)
-        c.drawText(title, left + 20f * d, top + 60f * d, datePaint)
+        val title = ell(g.trackTitle ?: "Nothing playing", datePaint, right - 20f * d - tx)
+        c.drawText(title, tx, top + (if (pic != null) 62f else 60f) * d, datePaint)
         datePaint.textSize = 14f * d
         datePaint.color = Retro.withAlpha(Retro.DIM, a)
-        val artist = ell(g.trackArtist ?: "", datePaint, mCardRect.width() - 40f * d)
-        c.drawText(artist, left + 20f * d, top + 82f * d, datePaint)
+        val artist = ell(g.trackArtist ?: "", datePaint, right - 20f * d - tx)
+        c.drawText(artist, tx, top + (if (pic != null) 83f else 82f) * d, datePaint)
         datePaint.textSize = 16f * d
         // Where the track is: drag along the line to move through it.
         if (seek) {
             val dur = g.duration()
             val pos = if (mScrub) (dur * mScrubFrac).toLong() else g.position()
             val f = if (dur > 0 && pos >= 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
-            val by = top + 112f * d
+            val by = top + (if (pic != null) 126f else 112f) * d
             mBarRect.set(left + 20f * d, by - 2f * d, right - 20f * d, by + 2f * d)
             fill.color = Retro.withAlpha(Retro.INK, 0.16f * a)
             c.drawRoundRect(mBarRect, 2f * d, 2f * d, fill)
-            fill.color = Retro.withAlpha(Retro.RING[1], 0.9f * a)
+            fill.color = Retro.withAlpha(tint, 0.95f * a)
             c.drawRoundRect(mBarRect.left, mBarRect.top, mBarRect.left + mBarRect.width() * f, mBarRect.bottom, 2f * d, 2f * d, fill)
             fill.color = Retro.withAlpha(Retro.INK, a)
             c.drawCircle(mBarRect.left + mBarRect.width() * f, by, (if (mScrub) 8f else 5.5f) * d, fill)
@@ -4003,7 +4073,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             mButtons[k].set(bx - br, cy - br, bx + br, cy + br)
             val pressed = if (mDown == k) 1f else 0f
             val rr = br * (1f - 0.08f * pressed)
-            drawDisc(c, bx, cy, rr, a, 0.25f * pressed + (if (k == 1) 0.2f else 0f), Retro.RING[1], photoGlass)
+            drawDisc(c, bx, cy, rr, a, 0.25f * pressed + (if (k == 1) 0.2f else 0f), tint, photoGlass)
             fill.color = Retro.withAlpha(Retro.INK, a)
             drawMediaGlyph(c, k, bx, cy, rr * 0.42f, g.playing)
         }
@@ -4011,6 +4081,17 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     }
 
     private val glyphPath = android.graphics.Path()
+    private val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var artShader: BitmapShader? = null
+    private var artOf: Bitmap? = null
+    private val washPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val washM = android.graphics.Matrix()
+    private var washColor = 0
+    private var washShader: android.graphics.RadialGradient? = null
+    /** A soft light in the album's color, made once per album and placed with a matrix. */
+    private fun artWash(color: Int): android.graphics.RadialGradient = washShader?.takeIf { washColor == color }
+        ?: android.graphics.RadialGradient(0f, 0f, 1f, intArrayOf(Retro.withAlpha(color, 0.42f), Retro.withAlpha(color, 0.16f), Retro.withAlpha(color, 0.05f)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP).also { washShader = it; washColor = color }
 
     /** Little transport symbols: 0 previous, 1 play or pause, 2 next. */
     private fun drawMediaGlyph(c: Canvas, kind: Int, x: Float, y: Float, s: Float, playing: Boolean) {

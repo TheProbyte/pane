@@ -61,8 +61,16 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
         private set
 
     /** The next hours (for the weather card): label like "9PM", temperature, rain chance %, condition. */
-    class Hour(val label: String, val temp: Int, val rain: Int, val word: String)
+    class Hour(val label: String, val temp: Int, val rain: Int, val word: String, val code: Int, val day: Boolean)
     var hours: List<Hour> = emptyList()
+        private set
+
+    /** The days after today (for the weather card): "Fri", its weather code, low, high and rain chance %. */
+    class Day(val label: String, val code: Int, val low: Int, val high: Int, val rain: Int)
+    var days: List<Day> = emptyList()
+        private set
+    /** Daylight right now, as the forecast has it (a sun or a moon). */
+    var isDay = true
         private set
     var high: Int? = null
         private set
@@ -90,6 +98,12 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
     /** "Title · Artist", ready to draw. */
     var trackLine = ""
         private set
+    /** The album picture (small, square-ish) and a color out of it to tint the music card with, if the player gives one. */
+    var art: android.graphics.Bitmap? = null
+        private set
+    var artColor = 0
+        private set
+    private var artFrom: Any? = null
     private var controller: MediaController? = null
     private val listenerComp = ComponentName(ctx, MediaListener::class.java)
     private val sessions = ctx.getSystemService(MediaSessionManager::class.java)
@@ -163,9 +177,9 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
         val fahrenheit = Locale.getDefault().country in setOf("US", "LR", "MM")
         val url = String.format(
             Locale.US,
-            "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code" +
-                "&hourly=temperature_2m,weather_code,precipitation_probability&forecast_hours=13" +
-                "&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto&temperature_unit=%s",
+            "https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&current=temperature_2m,weather_code,is_day" +
+                "&hourly=temperature_2m,weather_code,precipitation_probability,is_day&forecast_hours=13" +
+                "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max&forecast_days=6&timezone=auto&temperature_unit=%s",
             lat, lon, if (fahrenheit) "fahrenheit" else "celsius",
         )
         Thread {
@@ -201,11 +215,13 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
             val j = JSONObject(body)
             nowCode = j.optJSONObject("current")?.optInt("weather_code", -1) ?: -1
             nowWord = word(nowCode)
+            isDay = j.optJSONObject("current")?.optInt("is_day", 1) != 0
             val h = j.getJSONObject("hourly")
             val times = h.getJSONArray("time")
             val temps = h.getJSONArray("temperature_2m")
             val codes = h.optJSONArray("weather_code")
             val rain = h.optJSONArray("precipitation_probability")
+            val light = h.optJSONArray("is_day")
             val out = ArrayList<Hour>()
             for (i in 0 until times.length()) {
                 val hour = times.getString(i).substringAfter('T').substringBefore(':').toIntOrNull() ?: continue
@@ -216,12 +232,27 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
                     hour < 12 -> "${hour}AM"
                     else -> "${hour - 12}PM"
                 }
-                out.add(Hour(label, Math.round(temps.getDouble(i)).toInt(), rain?.optInt(i, 0) ?: 0, word(codes?.optInt(i, -1) ?: -1)))
+                out.add(Hour(label, Math.round(temps.getDouble(i)).toInt(), rain?.optInt(i, 0) ?: 0, word(codes?.optInt(i, -1) ?: -1),
+                    codes?.optInt(i, -1) ?: -1, light?.optInt(i, 1) != 0))
             }
             hours = out
             val d = j.optJSONObject("daily")
             high = d?.optJSONArray("temperature_2m_max")?.optDouble(0)?.takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
             low = d?.optJSONArray("temperature_2m_min")?.optDouble(0)?.takeIf { !it.isNaN() }?.let { Math.round(it).toInt() }
+            val dates = d?.optJSONArray("time")
+            val his = d?.optJSONArray("temperature_2m_max")
+            val los = d?.optJSONArray("temperature_2m_min")
+            val dayCodes = d?.optJSONArray("weather_code")
+            val dayRain = d?.optJSONArray("precipitation_probability_max")
+            val next = ArrayList<Day>()
+            if (dates != null && his != null && los != null) for (i in 1 until dates.length()) {
+                val hi = his.optDouble(i)
+                val lo = los.optDouble(i)
+                if (hi.isNaN() || lo.isNaN()) continue
+                val name = java.time.LocalDate.parse(dates.getString(i)).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault())
+                next.add(Day(name, dayCodes?.optInt(i, -1) ?: -1, Math.round(lo).toInt(), Math.round(hi).toInt(), dayRain?.optInt(i, 0) ?: 0))
+            }
+            days = next
         } catch (e: Exception) { }
     }
 
@@ -262,6 +293,22 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
         update()
     }
 
+    /** Screenshots only: something playing, with a drawn picture. */
+    internal fun demoMusic(title: String, artist: String, picture: android.graphics.Bitmap) {
+        trackTitle = title; trackArtist = artist; trackLine = "$title · $artist"; playing = true
+        art = picture; artColor = try { PhotoPalette.extract(picture)?.firstOrNull() } catch (e: Exception) { null } ?: 0
+        onChange()
+    }
+
+    /** Screenshots only: a made-up forecast, read just like a real one. */
+    internal fun demoWeather(body: String) {
+        store.showWeather = true
+        store.weatherCache = "61° partly cloudy"; store.weatherJson = body; store.weatherTime = System.currentTimeMillis()
+        weather = store.weatherCache
+        parseForecast(body)
+        onChange()
+    }
+
     private fun pick(list: List<MediaController>?) {
         val c = list?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list?.firstOrNull()
         if (c?.sessionToken != controller?.sessionToken) {
@@ -276,6 +323,7 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
         val c = controller
         val nowPlaying = store.showMusic && c?.playbackState?.state == PlaybackState.STATE_PLAYING
         val md = c?.metadata
+        loadArt(md)
         val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)
         val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         // Players report position changes often; only redraw when what's shown changes.
@@ -289,7 +337,45 @@ class Glance(private val ctx: Context, private val store: Store, private val onC
         onChange()
     }
 
-    /** Opens the app that's playing. */
+    /** Fetches the album picture when it changes (players often send it a moment after the title), made small off the main thread. */
+    private fun loadArt(md: MediaMetadata?) {
+        val bmp = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val uri = if (bmp != null) null else listOf(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, MediaMetadata.METADATA_KEY_ART_URI,
+            MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI).firstNotNullOfOrNull { k -> md?.getString(k)?.takeIf { it.startsWith("content://") } }
+        // The same picture comes back as a new object each time: told apart by the song and its size.
+        val key: Any? = if (bmp != null) "${md?.getString(MediaMetadata.METADATA_KEY_TITLE)}|${md?.getString(MediaMetadata.METADATA_KEY_ALBUM)}|${bmp.width}x${bmp.height}" else uri
+        if (key == artFrom) return
+        artFrom = key
+        if (key == null) { if (art != null) { art = null; artColor = 0; onChange() }; return }
+        Thread {
+            val small = try {
+                val src = bmp ?: android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(ctx.contentResolver, android.net.Uri.parse(uri))) { dec, info, _ ->
+                    dec.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    val k = 320f / maxOf(info.size.width, info.size.height)
+                    if (k < 1f) dec.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
+                }
+                // A plain square copy (the player may let its own go).
+                val side = 320
+                val out = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
+                val soft = if (src.config == android.graphics.Bitmap.Config.HARDWARE) src.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else src
+                val s = side.toFloat() / minOf(soft.width, soft.height)
+                val cv = android.graphics.Canvas(out)
+                cv.translate((side - soft.width * s) / 2f, (side - soft.height * s) / 2f)
+                cv.scale(s, s)
+                cv.drawBitmap(soft, 0f, 0f, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                out
+            } catch (e: Throwable) { null }
+            val color = small?.let { b -> try { PhotoPalette.extract(b)?.firstOrNull() } catch (e: Exception) { null } } ?: 0
+            main.post {
+                if (key != artFrom) return@post
+                art = small
+                artColor = color
+                onChange()
+            }
+        }.start()
+    }
+
     /** Media buttons for the music card. */
     fun playPause() {
         val c = controller ?: return
