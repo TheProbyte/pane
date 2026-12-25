@@ -14,7 +14,8 @@ took their look from it. It is the phone's home screen: it must never crash and 
   origin shots` to look at them. GitHub's own actions only, pinned to commit SHAs (keep the `# vX` comment).
 - The hooks that drive it live only in `app/src/debug` (`DebugHooks`); release builds get the no-op in
   `app/src/release`. Add new screens to `.github/screens.sh`. The emulator has no graphics card: `HomeBackdrop.soft`
-  leaves out live full-screen blurs there (they stop it), and the last shots run with animations off.
+  leaves out live full-screen blurs and text halos (`setShadowLayer`) there (they stop it), and the last shots run with
+  animations off. A commit message line `shots: home widgets` takes only those.
 - Signing: the committed keystore and Gradle's signing stay exactly as they are.
 - Local check (if an Android SDK is around): `./gradlew compileDebugKotlin compileReleaseKotlin`.
 

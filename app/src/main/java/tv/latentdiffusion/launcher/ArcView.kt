@@ -3019,6 +3019,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun setTextShadows(s: Float) {
+        if (HomeBackdrop.soft) return // blurred halos stop the emulator the screenshots run on
         shadowS = s
         val col = Retro.withAlpha(Retro.BG, min(0.8f, s * 1.5f))
         // Not the clock: its digits roll one by one inside a clip, which cut the halo off mid-roll

@@ -48,7 +48,8 @@ Home app again.
 
 Everything stays on the phone. Pane goes online only for its updates (this page), the weather (Open-Meteo, with a
 rough location), the verse, the icons of websites you add, and Dexcom if you turn it on. Notes, plans and
-messages go to those apps on your phone.
+messages go to those apps on your phone. Google's subject finder works on the phone too; like the rest of its
+kind it tells Google how it's performing, never what's in your photos.
 
 ## How it's built
 
