@@ -32,8 +32,13 @@ object Updater {
     private const val EVERY_MS = 3L * 60 * 60 * 1000
 
     @Volatile private var busy = false
+    /** What it's busy with, said if you ask meanwhile. */
+    @Volatile private var doing = "Checking…"
     /** An update downloaded in the background, waiting until you leave the home screen to install. */
     @Volatile private var pending: File? = null
+    /** You asked while a check or download was already going by itself: answered as soon as that's done. */
+    @Volatile private var asked: Asked? = null
+    private class Asked(val report: (String) -> Unit, val onFound: ((Found) -> Unit)?, val install: Boolean)
 
     /** Installs a waiting update. Called when the launcher goes to the background (an app opens, the screen turns off). */
     fun installPending(ctx: Context) {
@@ -98,8 +103,12 @@ object Updater {
         val prefs = app.getSharedPreferences("kade_launcher", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong("last_update_check", 0L) < EVERY_MS) return
-        if (busy) return
+        if (busy) {
+            if (report != null) { asked = Asked(report, onFound, install = false); report(doing) }
+            return
+        }
         busy = true
+        doing = "Checking…"
         prefs.edit().putLong("last_update_check", now).apply()
         val main = Handler(Looper.getMainLooper())
         report?.invoke("Checking…")
@@ -122,9 +131,19 @@ object Updater {
                     found = f
                     if (report == null && auto) {
                         // Found on its own with "Update by itself" on: fetch it now, install when you're away from home.
+                        doing = "Downloading build $remote…"
                         val file = File(app.cacheDir, "update.apk")
+                        pending = null
                         download(url, file)
-                        main.post { pending = file }
+                        main.post {
+                            val a = asked
+                            asked = null
+                            if (a?.install == true) install(app, file, a.report) else {
+                                pending = file
+                                a?.report?.invoke("Build $remote is ready.")
+                                a?.onFound?.invoke(f)
+                            }
+                        }
                     } else {
                         main.post {
                             report?.invoke("Build $remote is ready.")
@@ -133,20 +152,43 @@ object Updater {
                     }
                 }
             } catch (e: Exception) {
-                main.post { report?.invoke("Couldn't reach the updates page.") }
+                // GitHub only answers so many questions an hour from one network (a phone carrier's is shared).
+                val words = if (e.message == "HTTP 403" || e.message == "HTTP 429") "GitHub is busy for this network. Try again in a while, or on Wi-Fi."
+                    else "Couldn't reach the updates page."
+                main.post { report?.invoke(words); asked?.report?.invoke(words); asked = null }
             } finally {
                 busy = false
+            }
+            // Asked during a check that had nothing to download: the same answer.
+            main.post {
+                val a = asked ?: return@post
+                if (busy) return@post
+                asked = null
+                val f = found
+                a.report(if (f != null) "Build ${f.build} is ready." else "You're on the latest version (build ${versionCode(app)}).")
+                if (f != null) a.onFound?.invoke(f)
             }
         }.start()
     }
 
     /** "Update": downloads [f] and installs it over Pane, which then restarts by itself. */
     fun update(ctx: Context, f: Found, report: ((String) -> Unit)? = null) {
-        if (busy) return
-        busy = true
+        if (busy) {
+            // It's already coming down by itself: this installs it as soon as it's here.
+            if (report != null) { asked = Asked(report, null, install = true); report(doing) }
+            return
+        }
         val app = ctx.applicationContext
+        // Already here, waiting for you to leave home: no need to fetch it again.
+        pending?.takeIf { it.exists() && buildOf(app, it) == f.build }?.let {
+            pending = null
+            install(app, it, report ?: {})
+            return
+        }
+        busy = true
+        doing = "Downloading build ${f.build}…"
         val main = Handler(Looper.getMainLooper())
-        report?.invoke("Downloading build ${f.build}…")
+        report?.invoke(doing)
         Thread {
             try {
                 val file = File(app.cacheDir, "update.apk")
@@ -156,9 +198,13 @@ object Updater {
                 main.post { report?.invoke("The download didn't finish. Try again in a moment.") }
             } finally {
                 busy = false
+                asked = null
             }
         }.start()
     }
+
+    private fun buildOf(ctx: Context, apk: File): Long =
+        try { ctx.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.longVersionCode ?: -1L } catch (e: Exception) { -1L }
 
     private fun open(url: String): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
