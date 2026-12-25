@@ -171,6 +171,11 @@ object DebugHooks {
                 a.calendarDrag(0f, true, 0f); a.calendar.open()
                 a.calendar.postDelayed({ a.calendar.debugMonth(java.time.YearMonth.now().withMonth(4)) }, 900L)
             }
+            "widgets" -> a.openWidgetEditor()
+            "select" -> {
+                a.openWidgetEditor()
+                a.arc.postDelayed({ a.arc.widgetPieces()?.firstOrNull { it.type == HomeWidgets.DATE }?.let { a.arc.selectPiece(it.uid) } }, 900L)
+            }
             "menu" -> a.arc.openHomeMenuAt(a.arc.width * 0.5f, a.arc.height * 0.4f)
             "undo" -> a.undoPill.show("Removed Camera", Retro.RING[1]) {}
             "look" -> a.openLookEditor()

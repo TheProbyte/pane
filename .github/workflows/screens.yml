@@ -1,12 +1,13 @@
 name: Screens
 
-# Every push to a branch other than main builds the debug app and photographs Bloom's screens on an
+# Every push to a branch other than main builds the debug app and photographs Pane's screens on an
 # emulator, so a change can be looked at before it's merged. Nothing is signed with a private key and
 # nothing is published here: releases come only from build.yml, on main. No secrets, and only GitHub's
-# own actions, pinned to exact commits.
+# own actions, pinned to exact commits. A second, small job puts the pictures on the `shots` branch (one commit,
+# replaced each time), which is all it can write to; it runs none of the code being photographed.
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, shots]
 
 permissions: {}
 
@@ -78,7 +79,13 @@ jobs:
           [ "$ok" = "1" ] || { echo "::error::The emulator didn't finish starting."; exit 1; }
           sleep 8
 
+      - name: Something to shrink the pictures with
+        run: (sudo apt-get update && sudo apt-get install -y imagemagick) > /dev/null || true
+
       - name: Photograph the screens
+        timeout-minutes: 15
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: bash .github/screens.sh app-debug.apk screens
 
       - name: Keep the emulator's own log with the screenshots
@@ -91,3 +98,26 @@ jobs:
           name: screens
           path: screens/
           retention-days: 14
+
+  shots:
+    needs: screens
+    if: always() && needs.screens.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Put the pictures on the shots branch
+        run: |
+          gh run download "$GITHUB_RUN_ID" -R "$REPO" -n screens -D got
+          mkdir out && cp got/small/*.jpg got/crashes.txt got/log.txt got/frames.txt out/ 2>/dev/null || true
+          cd out
+          echo "Screens of $GITHUB_REF_NAME at ${GITHUB_SHA:0:7}. Made by screens.yml, replaced on every run." > README.md
+          git init -q -b shots
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "Screens of $GITHUB_REF_NAME at ${GITHUB_SHA:0:7}"
+          git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" shots
