@@ -60,6 +60,7 @@ crashes() {
 ONLY="$(printf '%s' "${MESSAGE:-}" | grep -oE '^shots: [a-z_0-9 ]+$' | head -1 | cut -d' ' -f2- || true)"
 if [ -n "$ONLY" ]; then
   echo "Only: $ONLY"
+  shot welcome 10
   shot home 9
   for s in $ONLY; do shot "$s" 7; done
   crashes
