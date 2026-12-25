@@ -43,15 +43,15 @@ snap() { timeout 30 "$A" exec-out screencap -p > "$OUT/$1.png"; echo "shot $1"; 
 shot() {
   alive "$1"
   wake
-  "$A" shell am start -n $P/.MainActivity --es shot "$1" ${3:-} > /dev/null
+  timeout 40 "$A" shell am start -n $P/.MainActivity --es shot "$1" ${3:-} > /dev/null
   sleep "${2:-5}"
   snap "$1"
 }
 
 crashes() {
-  "$A" logcat -d -b crash > "$OUT/crashes.txt" || true
-  "$A" logcat -d | grep -E "AndroidRuntime|FATAL|$P" | tail -300 > "$OUT/log.txt" || true
-  "$A" shell dumpsys gfxinfo $P > "$OUT/frames.txt" 2>/dev/null || true
+  timeout 40 "$A" logcat -d -b crash > "$OUT/crashes.txt" || true
+  timeout 40 "$A" logcat -d | grep -E "AndroidRuntime|FATAL|$P" | tail -300 > "$OUT/log.txt" || true
+  timeout 40 "$A" shell dumpsys gfxinfo $P > "$OUT/frames.txt" 2>/dev/null || true
   cat "$OUT/crashes.txt"
   grep -E "Total frames rendered|Janky frames|percentile" "$OUT/frames.txt" | head -8
 }
@@ -74,17 +74,17 @@ for s in hold hold_ring dots search search_plan search_dots settings settings_0 
   shot "$s"
 done
 # With the phone's animations off (Remove animations), everything should land at once and still look right.
-for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$A" shell settings put global "$k" 0; done
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do timeout 40 "$A" shell settings put global "$k" 0; done
 for s in home settings calendar undo; do
   alive "$s"; wake
-  "$A" shell am start -n $P/.MainActivity --es shot "$s" > /dev/null
+  timeout 40 "$A" shell am start -n $P/.MainActivity --es shot "$s" > /dev/null
   sleep 5
   snap "still_$s"
 done
 crashes
-# The widget editor last, and only a warning if it doesn't make it: it can be too much for the emulator's drawn graphics.
-for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$A" shell settings put global "$k" 1; done
-for s in pieces bar_only edit_only grain_widgets widgets pin; do
+# The widget editor last, and only a warning if it doesn't make it: it's a lot for the emulator's drawn graphics.
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do timeout 40 "$A" shell settings put global "$k" 1; done
+for s in pieces widgets grain_widgets pinned pin; do
   (shot "$s" 7) || { echo "::warning::No picture of $s."; break; }
 done
 exit 0

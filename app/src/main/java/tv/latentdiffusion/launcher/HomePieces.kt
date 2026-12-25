@@ -933,7 +933,7 @@ class HomePieces(private val view: View, private val env: Env) {
                 if (w <= 0f || h <= 0f) return placeholder(c, p, lv, a, "Drawing")
                 lv.nw = w * d
                 lv.nh = h * d
-                if (c != null) doodle?.draw(c, d, a, if (p.color == 0) null else tint(p, Retro.INK))
+                if (c != null) doodle?.draw(c, d, p.scale * lv.fit, a, if (p.color == 0) null else tint(p, Retro.INK))
             }
             else -> return placeholder(c, p, lv, a, HomeWidgets.kind(p.type).name)
         }

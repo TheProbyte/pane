@@ -241,6 +241,12 @@ object DebugHooks {
             "search_plan" -> { a.openSearch(); a.sheet.postDelayed({ a.sheet.debugType("dinner friday 7pm") }, 700L) }
             "search_dots" -> { Dots.demo(a.repo.apps.filterIndexed { i, _ -> i % 2 == 0 }); a.openSearch() }
             "pad", "pad_pen" -> { a.scratch.open(); a.scratch.postDelayed({ a.scratch.debugDraw(doodle(), shot == "pad_pen") }, 700L) }
+            // A drawing on home, placed and left there.
+            "pinned" -> {
+                a.scratch.open()
+                a.scratch.postDelayed({ a.scratch.debugDraw(doodle(), false); a.scratch.debugPin() }, 900L)
+                a.scratch.postDelayed({ a.debugCloseWidgets() }, 2200L)
+            }
             "pin" -> {
                 a.scratch.open()
                 a.scratch.postDelayed({ a.scratch.debugDraw(doodle(), false); a.scratch.debugPin() }, 900L)

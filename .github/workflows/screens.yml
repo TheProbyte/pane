@@ -83,6 +83,7 @@ jobs:
         run: (sudo apt-get update && sudo apt-get install -y imagemagick) > /dev/null || true
 
       - name: Photograph the screens
+        timeout-minutes: 15
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
         run: bash .github/screens.sh app-debug.apk screens

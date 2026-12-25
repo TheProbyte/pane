@@ -1,15 +1,20 @@
 package tv.latentdiffusion.launcher
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.ceil
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Drawings pinned to home from the pad. Each is a small file of its lines (in dp, trimmed to what's drawn), named
@@ -24,19 +29,45 @@ object Doodles {
             strokeJoin = Paint.Join.ROUND
         }
 
-        /** Draws it at [d] px per dp from 0, 0. [tint]: every line in this colour, or null for its own. */
-        fun draw(c: Canvas, d: Float, a: Float, tint: Int?) {
-            c.save()
-            c.scale(d, d)
+        private var pic: Bitmap? = null
+        private var picAt = 0f
+        private var picTint: Int? = null
+        private val show = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val box = RectF()
+
+        /**
+         * Draws it at [d] px per dp from 0, 0, on a canvas already scaled by [scale]. [tint]: every line in this
+         * colour, or null for its own. The lines are drawn once, a little larger than they show, and again only
+         * when it has grown or shrunk by a step, so home only ever draws a picture.
+         */
+        fun draw(c: Canvas, d: Float, scale: Float, a: Float, tint: Int?) {
+            val want = d * scale.coerceIn(0.05f, 4f)
+            val p = pic
+            val still = if (p != null && picTint == tint && picAt >= want && picAt < want * STEP * STEP) p else make(want * STEP, tint)
+            box.set(0f, 0f, w * d, h * d)
+            show.alpha = (255 * a.coerceIn(0f, 1f)).toInt()
+            c.drawBitmap(still ?: return, null, box, show)
+        }
+
+        private fun make(px: Float, tint: Int?): Bitmap? = try {
+            // Never more pixels than a screenful.
+            val k = min(px, sqrt(4_000_000f / (w * h).coerceAtLeast(1f)))
+            val b = Bitmap.createBitmap(ceil(w * k).toInt().coerceAtLeast(1), ceil(h * k).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.scale(b.width / w, b.height / h)
             for (i in paths.indices) {
-                ink.color = Retro.withAlpha(tint ?: colors[i], a)
+                ink.color = tint ?: colors[i]
                 ink.strokeWidth = widths[i]
                 c.drawPath(paths[i], ink)
             }
-            c.restore()
-        }
+            pic = b
+            picAt = px
+            picTint = tint
+            b
+        } catch (e: Throwable) { null }
     }
 
+    private const val STEP = 1.2f
     private val kept = HashMap<String, Doodle?>()
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
