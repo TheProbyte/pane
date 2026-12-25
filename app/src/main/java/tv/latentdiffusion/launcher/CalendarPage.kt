@@ -463,7 +463,7 @@ class CalendarPage(
     private var washT = 1f
     private var washRun: Motion.Runner? = null
 
-    /** 0 winter, 1 spring, 2 summer, 3 autumn; the other way round south of the equator, when Bloom knows where it is. */
+    /** 0 winter, 1 spring, 2 summer, 3 autumn; the other way round south of the equator, when Pane knows where it is. */
     private fun seasonOf(m: YearMonth): Int {
         val north = (m.monthValue % 12) / 3
         val lat = store.lastLat

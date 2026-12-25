@@ -6,7 +6,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.widget.TextView
 
-/** What Bloom does with Health Connect (Android shows this from the permission screen). */
+/** What Pane does with Health Connect (Android shows this from the permission screen). */
 class HealthInfoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

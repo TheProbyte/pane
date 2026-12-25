@@ -53,7 +53,7 @@ class TouchLight {
  * - [Depth.PANEL]: raised panes (a faint edge, light along the top).
  * - [Depth.FLOAT]: things that float and are pressed (brighter light on top).
  *
- * In Bloom the photo is the frost. A pane sitting on something already frosted (a Settings tile on the
+ * In Pane the photo is the frost. A pane sitting on something already frosted (a Settings tile on the
  * Settings page, a field in a sheet) is see-through, so the photo behind carries on through it; one that
  * floats over home by itself gets the photo from [GlassDrawable], or with no photo is [solid].
  * [radius] in pixels; [corners] rounds only the top or the bottom for panes along an edge.

@@ -169,7 +169,7 @@ class IconMenu(
         if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         scrim.alpha = 0f
         Motion.glide(scrim, Motion.text(), alpha = 1f)
-        // Springs up from the bottom like Bloom's other glass, a touch of overshoot, then the parts settle in.
+        // Springs up from the bottom like Pane's other glass, a touch of overshoot, then the parts settle in.
         card.alpha = 0f
         card.translationY = 36f * d
         card.scaleX = 0.94f

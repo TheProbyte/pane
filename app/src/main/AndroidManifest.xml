@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.SET_WALLPAPER_HINTS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Lets Bloom install its own updates without the "Install?" screen (Android 12+). -->
+    <!-- Lets Pane install its own updates without the "Install?" screen (Android 12+). -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -143,7 +143,7 @@
             android:name=".InstallReceiver"
             android:exported="false" />
 
-        <!-- Health Connect shows this when you ask what Bloom does with your steps. -->
+        <!-- Health Connect shows this when you ask what Pane does with your steps. -->
         <activity
             android:name=".HealthInfoActivity"
             android:exported="false"

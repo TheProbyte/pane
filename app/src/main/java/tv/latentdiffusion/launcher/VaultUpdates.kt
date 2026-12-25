@@ -19,14 +19,14 @@ import java.net.URL
 /**
  * Keeps Vault (the password manager, which has no internet on purpose) up to date for it.
  *
- * By itself: every hour or so Bloom looks at Vault's public releases; a newer Vault is downloaded in
+ * By itself: every hour or so Pane looks at Vault's public releases; a newer Vault is downloaded in
  * the background and installed the next time the home screen is showing, so never while you're in
  * Vault. By hand: Settings › Updates › "Check for Vault updates" looks right away and says what it
  * finds, and installs a newer Vault there and then.
  *
- * Before installing, Bloom checks the download is Vault, newer, and signed with the same key as the
+ * Before installing, Pane checks the download is Vault, newer, and signed with the same key as the
  * Vault on the phone (Android checks that too, and refuses anything else). The first time, Android
- * asks you to confirm (Bloom isn't yet the app that installed Vault); after that it's quiet.
+ * asks you to confirm (Pane isn't yet the app that installed Vault); after that it's quiet.
  */
 object VaultUpdates {
     const val PKG = "com.theprobyte.vault"
@@ -44,7 +44,7 @@ object VaultUpdates {
         null
     }
 
-    /** The line under "Check for Vault updates": the version you have, and when Bloom last looked. */
+    /** The line under "Check for Vault updates": the version you have, and when Pane last looked. */
     fun summary(ctx: Context, store: Store): String {
         val name = try { ctx.packageManager.getPackageInfo(PKG, 0).versionName } catch (e: Exception) { null } ?: "?"
         val at = store.vaultCheckedAt
@@ -112,7 +112,7 @@ object VaultUpdates {
 
     /**
      * The home screen is showing (so Vault isn't): install a Vault update downloaded earlier. It's kept
-     * as a file, so it's still found after Android closes Bloom in the background.
+     * as a file, so it's still found after Android closes Pane in the background.
      */
     fun installWaiting(ctx: Context, store: Store) {
         if (busy || !store.vaultUpdates) return

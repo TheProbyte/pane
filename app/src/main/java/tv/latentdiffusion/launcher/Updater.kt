@@ -20,7 +20,7 @@ import java.net.URL
 
 /**
  * Checks this repo's GitHub Releases for a newer build, downloads it, and installs it over itself.
- * Bloom declares UPDATE_PACKAGES_WITHOUT_USER_ACTION and installs with USER_ACTION_NOT_REQUIRED, so Android lets
+ * Pane declares UPDATE_PACKAGES_WITHOUT_USER_ACTION and installs with USER_ACTION_NOT_REQUIRED, so Android lets
  * it update itself with no install screen (once "Install unknown apps" is allowed for it). If Android still wants
  * a tap (an older build doing the installing, or a rule change), InstallReceiver shows the system's screen.
  * Needs the repo's releases to be readable without signing in (a public repo).
@@ -140,7 +140,7 @@ object Updater {
         }.start()
     }
 
-    /** "Update": downloads [f] and installs it over Bloom, which then restarts by itself. */
+    /** "Update": downloads [f] and installs it over Pane, which then restarts by itself. */
     fun update(ctx: Context, f: Found, report: ((String) -> Unit)? = null) {
         if (busy) return
         busy = true
@@ -265,7 +265,7 @@ object Updater {
 
 class InstallReceiver : BroadcastReceiver() {
     companion object {
-        /** Which app the install was for, when it isn't Bloom itself (Vault). */
+        /** Which app the install was for, when it isn't Pane itself (Vault). */
         const val EXTRA_APP = "tv.latentdiffusion.launcher.INSTALL_APP"
     }
 
@@ -279,7 +279,7 @@ class InstallReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
-                // Bloom restarts itself after its own update; another app (Vault) just says it's done.
+                // Pane restarts itself after its own update; another app (Vault) just says it's done.
                 intent.getStringExtra(EXTRA_APP)?.let { Toast.makeText(context, "$it updated", Toast.LENGTH_SHORT).show() }
             }
             else -> {

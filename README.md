@@ -1,69 +1,63 @@
-# Bloom
+# Pane
 
-A one-thumb Android home screen in retro 70s colors. Built for a Pixel 10 Pro XL.
+A home screen made of glass, for one thumb. It replaces your phone's launcher: your photo, a clock, and one round
+dot by your thumb that opens everything. Made for a Pixel 10 Pro XL; it runs on any phone with Android 13 or newer.
 
-- A clock, a dot, and up to 5 **quick apps** in a small arc around the dot: tap to open, hold to swap.
-- **Hold the dot and drag.**
-- 3–5 rings bloom out (you name them). Slide onto one and its 5–7 slots fly out. Once you're past
-  the ring names the ring locks, so you can sweep across to any slot. Slide back onto the dot to cancel.
-- **Let go on a slot** to open its app. Empty slots ask which app should live there, then remember it.
-- **Let go on a ring** to open its first slot.
-- **Hold on a filled slot** for a second (a ring fills around it) to swap or clear it.
-- **Double-tap the dot** to jump back to the last app you were in.
-- **Flick straight up** from the dot to search every app.
-- **Home info** (top left, all optional): tap the clock for alarms, the date for your calendar,
-  the weather for your weather app; a battery pill; what's playing (only while something plays);
-  Dexcom glucose (tap: Dexcom, hold: the last 3 hours with your low and high lines).
-- **Swipe down anywhere** for notifications. **Double-tap empty space** to lock.
-- **Folders:** any slot can hold a folder; let go on it and tap an app.
-- **Swipe up anywhere to search** (or flick up from the dot) — recent apps first, fuzzy matching
-  ("yts" finds YT Studio) with your most-used apps on top, plus "timer 10", unit conversions
-  ("5 mi in km", "350 f to c"), math, settings, contacts and web. Hold an app in search to select it, tap more, then Hide.
-- **Hold anywhere else on the home screen** for Settings: ring and slot counts, quick apps, ring size,
-  move the dot anywhere, themed or full-color icons, clock font, backdrop (film grain or your photo,
-  with dim, blur, color tone, vignette, grain and photo position applied everywhere the photo shows),
-  hide the status bar, ring colors (retro, from your photo, or picked per ring), night mode,
-  vibration strength, how apps open (including Glass zoom), animation speed, hidden apps, updates,
-  and saving/restoring your whole layout to a file.
-- **Swipe right** from home for this month's calendar on frosted glass: dots on days with plans, tap a day for
-  what's on, hold one to add something, swipe up/down for other months, swipe left to go back. The glass takes
-  a wash of the month's season, today sits in the colour of the hour's light, and days with plans glow faintly.
-- **Film grain alone** (Settings → Wallpaper, with Follows the day on): a 70s sunburst behind the clock in your ring
-  colours, low at dawn, high and pale at noon, wide and orange at sunset, stars and a moon at night. Its rays turn
-  for a few seconds when you come home and while you hold the dot.
-- **Holding the dot** gathers a soft light in the colour of the ring your thumb is on.
-- **Clock behind the subject:** the photo's subject (found on the phone, once per photo) sits in front of the clock
-  wherever they meet. **Weather on the glass:** raindrops that bend the photo when it rains, haze in fog, a warm
-  glow at a clear sunset.
-- **Edit the look live** (Settings → Wallpaper): a short panel over the real home screen for dim, blur, color,
-  grain, vignette, photo position, text shade, clock-behind-subject, weather (with a preview and drop amount,
-  size, how often they run, trails, shine, fog, sunset glow) and hold blur. Every change shows instantly.
-- **Undo:** removing, swapping, hiding or auto-filling apps shows an Undo pill for a few seconds (flick it away if you don't need it).
-- Updates itself from this repo's Releases every few hours.
-- Haptic ticks as your thumb crosses each ring and slot.
+## Install
 
-## Install on your phone
-
-1. On your phone, open **Releases** in this repo and tap the newest `KadeLauncher-0.1.N.apk`.
+1. On your phone, open [the newest release](https://github.com/TheProbyte/pane/releases/latest) and tap `Pane-0.1.N.apk`.
 2. Open the download. The first time, Android asks you to allow installs from your browser: allow it.
-3. Press Home and pick **Bloom**, or go to Settings → Apps → Default apps → Home app.
+3. Press Home and pick **Pane**. (Or Settings, Apps, Default apps, Home app.)
 
-New versions install over the old one and keep your rings and slots.
-To go back, set Pixel Launcher as the Home app again.
+It walks you through the rest, and keeps itself up to date from this page. To go back, set your old launcher as the
+Home app again.
+
+## Getting around
+
+| Do this | And |
+|---|---|
+| Hold the dot, slide out | Rings bloom out; slide onto an app and let go to open it. An empty spot asks what should live there |
+| Double-tap the dot | Back to the last app |
+| Swipe up | Search |
+| Swipe right | Your calendar |
+| Swipe left | A blank page to draw or type on (kept in Notes, if you have it) |
+| Swipe down | Notifications |
+| Double-tap an empty spot | Lock the phone (turn it on in Settings) |
+| Hold an empty spot | The menu: next photo, photo sets, profiles, the look, widgets, moving the dot, Settings |
+| Hold an app | Its own shortcuts, swap it, change its icon, uninstall |
+| Hold the weather, battery, music or glucose | A closer look |
+
+## What's in it
+
+- **Rings:** 3 to 5 of them, named by you, 5 to 7 apps or folders on each, and up to 5 quick apps round the dot.
+- **Widgets:** clocks, the date, weather, battery, steps, your next event, music, a verse, your own words and
+  drawings, and any app's own widget in a glass frame. Drag, size, join and turn them; ready-made layouts to start from.
+- **Your photos:** one, or sets of up to 20 that take turns, each placed and with its own look: dim, blur, color,
+  grain. The clock can sit behind the photo's subject, and rain runs down the glass when it rains. Or no photo:
+  a 70s sunburst that follows the sun.
+- **Profiles:** whole homes to switch between, by hand or by time of day.
+- **Search that does things:** apps ("yts" finds YT Studio), people (with Call and Text), settings, and
+  `25% of 80`, `5 mi in km`, `timer 10`, `note buy milk`, `dinner friday 7pm`, `text sam running late`.
+- **The calendar:** the month on frosted glass. Tap a day for its plans, pinch out to fill the page, hold a plan to
+  count down to it on home, and add one the way you'd say it.
+- **Dots** on apps with a notification waiting (Pane looks at which app, not at what it says).
+- **Glucose** from Dexcom Share, or from Bug Tile: the last 3, 6 or 24 hours. For glancing only.
+- **Undo** for nearly everything, and a backup file that holds all of it, photos too.
+
+## What it keeps to itself
+
+Everything stays on the phone. Pane goes online only for its updates (this page), the weather (Open-Meteo, with a
+rough location), the verse, the icons of websites you add, and Dexcom if you turn it on. Notes, plans and
+messages go to those apps on your phone.
 
 ## How it's built
 
-Plain Kotlin and the Android framework (one library: Google's on-phone subject finder, for the clock behind the subject). The arc is one custom-drawn view
-with spring animations (`ArcView.kt`). Every push to `main` builds a signed APK with GitHub Actions
-and publishes it as a release. The fonts (Fraunces and Outfit, from Google Fonts) are fetched at build time.
-Pushes to any other branch run `screens.yml` instead: a debug build on an emulator, a screenshot of every
-screen (artifact `screens`), no secrets and no release. See `CLAUDE.md` for the house rules.
+Plain Kotlin and the Android framework, drawn on Canvas, with one library (Google's on-phone subject finder, for the
+clock behind the subject). Every push to `main` builds a signed APK with GitHub Actions and publishes it as a
+release. Pushes to any other branch run `screens.yml`: a debug build on an emulator and a picture of every screen, kept
+on the `shots` branch, with no release. `CLAUDE.md` has the house rules.
 
-`app/app-signing.keystore` is a shared sideload key so updates install over each other.
-
-### Private signing key
-
-If the repo has these Actions secrets, builds are signed with that private key instead:
-`KEYSTORE_B64` (the keystore, base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-Switching keys means the next build can't install over the old one: save your layout to a file
-first (Settings → Backup), uninstall, install the new build, then restore from the file.
+`app/app-signing.keystore` is a shared sideload key so updates install over each other. If the repo has these
+Actions secrets, builds are signed with that private key instead: `KEYSTORE_B64` (the keystore, base64),
+`KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. A build with a new key can't install over the old one: save a backup
+first (Settings, Updates & backup), uninstall, install the new build, then restore from the file.

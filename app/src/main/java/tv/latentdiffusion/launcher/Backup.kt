@@ -13,7 +13,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /**
- * Everything Bloom needs to be itself again, in one zip: the settings and layout (never the Dexcom login), the
+ * Everything Pane needs to be itself again, in one zip: the settings and layout (never the Dexcom login), the
  * backdrop, every photo in every set, icon pictures, web app icons and pinned drawings. Backups from before
  * this (a .json, with only the backdrop photo) still restore; they leave the photo sets on the phone alone.
  */
@@ -93,7 +93,7 @@ object Backup {
 
     /**
      * Puts [found] in place (off the main thread); returns how many settings came back. A set of photos on the
-     * phone that isn't in the backup stays: Bloom lists it again when it starts ([MainActivity]'s mendPhotoSets).
+     * phone that isn't in the backup stays: Pane lists it again when it starts ([MainActivity]'s mendPhotoSets).
      */
     fun apply(ctx: Context, store: Store, found: Found): Int {
         val files = ctx.filesDir

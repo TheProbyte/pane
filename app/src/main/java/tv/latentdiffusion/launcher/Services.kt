@@ -9,7 +9,7 @@ import android.view.accessibility.AccessibilityEvent
 
 /**
  * Lets the launcher lock the screen (double-tap) and pull down notifications.
- * Turned on by you in Settings → Accessibility → Bloom.
+ * Turned on by you in Settings → Accessibility → Pane.
  */
 class LockService : AccessibilityService() {
     override fun onServiceConnected() {

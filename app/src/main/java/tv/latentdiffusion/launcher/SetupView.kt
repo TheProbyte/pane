@@ -1268,7 +1268,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         group("APPS")
         switchRow("Notification dots", {
             if (store.notifDots && !actions.musicReady()) "Needs notification access (the same as Now playing)"
-            else "A small dot on apps and rings with something waiting. Pane only sees which app, never what it says"
+            else "A small dot on apps and rings with something waiting. Pane only looks at which app, not at what it says"
         }, "badges unread notifications dots", get = { store.notifDots && actions.musicReady() }) { v ->
             store.notifDots = v
             if (v && !actions.musicReady()) actions.requestMusic(report()) else actions.dotsChanged()
@@ -1406,6 +1406,17 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
 
     /** Opens page [i] straight away (screenshots). */
     internal fun debugPage(i: Int) = openPage(i, null)
+    /** Screenshots only: scrolls the open page to the group called [name]. */
+    internal fun debugScroll(name: String) {
+        fun find(v: View): View? = if (v is TextView && v.text.toString() == name) v
+            else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val at = find(this) ?: return
+        val r = android.graphics.Rect()
+        at.getDrawingRect(r)
+        var s = at.parent
+        while (s is View && s !is android.widget.ScrollView) s = s.parent
+        (s as? android.widget.ScrollView)?.let { sv -> sv.offsetDescendantRectToMyCoords(at, r); sv.scrollTo(0, r.top - dp(70)) }
+    }
 
     /** Back to the tiles. [swiped]: the page was already on its way out under your finger, so it keeps going. */
     private fun closePage(swiped: Boolean = false, keepTyping: Boolean = false) {

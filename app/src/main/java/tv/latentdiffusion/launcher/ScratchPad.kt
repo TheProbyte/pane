@@ -882,6 +882,16 @@ class ScratchPad(
         slideOut()
     }
 
+    /** Screenshots only: a small drawing on the page ([lines]: x, y pairs across it, 0 to 1), with the pen's options up or not. */
+    internal fun debugDraw(lines: List<FloatArray>, options: Boolean) {
+        strokes.clear()
+        val c = colors()
+        for ((i, l) in lines.withIndex()) strokes.add(Line(c[(i * 2 + 1) % c.size], 6f * d, FloatArray(l.size) { l[it] * paneW }))
+        showOptions(options)
+        invalidate()
+    }
+    internal fun debugPin() = pinPage()
+
     /** While it's open, how much of the bottom the pad's buttons (and card) take: the pill sits above them. */
     fun coverBottom(): Int {
         val top = if (optOpen) card.top else btn[0].top

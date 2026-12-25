@@ -162,6 +162,17 @@ class Glucose(private val ctx: Context, private val store: Store, private val on
         if (hours > wide || !fresh) refresh()
     }
 
+    /** Screenshots only: a made-up day of readings (Bug Tile isn't there to ask, so nothing goes online). */
+    internal fun demo(readings: List<Pair<Long, Int>>) {
+        store.glucoseFromBug = true
+        history = readings
+        wide = 24
+        value = readings.last().second
+        takenAt = readings.last().first
+        trend = "FortyFiveDown"
+        onChange()
+    }
+
     private fun forgetSession() {
         session = null
         store.dexcomSession = null

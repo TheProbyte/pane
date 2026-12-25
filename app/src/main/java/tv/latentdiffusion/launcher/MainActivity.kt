@@ -45,16 +45,16 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     internal lateinit var arc: ArcView
     internal lateinit var sheet: PickerSheet
     internal lateinit var setup: SetupView
-    private lateinit var glanceImpl: Glance
+    internal lateinit var glanceImpl: Glance
     private lateinit var chimeImpl: ChimeLink
-    private lateinit var scratch: ScratchPad
+    internal lateinit var scratch: ScratchPad
     internal lateinit var placer: PhotoPlacer
     /** Whether today's Daily Portrait pic is in (for its piece and the note on coming home). */
     private lateinit var portrait: DailyPortrait
     private var portraitNudgePending = false
     private var lastPortraitNudge = 0L
     private var tickDay = java.time.LocalDate.now()
-    private lateinit var glucoseImpl: Glucose
+    internal lateinit var glucoseImpl: Glucose
     private var backdrop: Bitmap? = null
     /** What the photo in [backdrop] was made from (the file, its color tone and blur). */
     private var backdropSig = ""
@@ -62,7 +62,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private val lookFile by lazy { File(filesDir, HomeBackdrop.LOOK_FILE) }
     internal lateinit var undoPill: UndoPill
     /** Adding to the calendar, from its pane and from search. */
-    private val plans by lazy {
+    internal val plans by lazy {
         Plans(this, store, ask, { words, undo -> if (undo == null) toast(words) else undoPill.show(words, Retro.RING[1], undo = undo) },
             { requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR), REQ_PLAN) }) { day ->
             calendar.planned(day)
@@ -71,13 +71,13 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     }
     /** Home as it was, melting into home as it is (the next photo, another set or profile). */
     private lateinit var veil: Veil
-    /** Bloom's own card for asking and telling (never the phone's dialogs). */
+    /** Pane's own card for asking and telling (never the phone's dialogs). */
     internal lateinit var ask: Ask
     private lateinit var iconMenu: IconMenu
-    private lateinit var tour: Tour
+    internal lateinit var tour: Tour
     internal lateinit var calendar: CalendarPage
     private lateinit var lookEditor: LookEditor
-    private lateinit var widgetBar: WidgetBar
+    internal lateinit var widgetBar: WidgetBar
     private lateinit var widgetLayer: WidgetLayer
     private val widgetHost by lazy { android.appwidget.AppWidgetHost(applicationContext, WIDGET_HOST_ID) }
     private val widgetMgr by lazy { android.appwidget.AppWidgetManager.getInstance(this) }
@@ -507,7 +507,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         if (store.setupDone) {
             matchWallpaperOnce()
             Updater.check(this, force = false, auto = store.autoUpdate) { f -> offerUpdate(f) }
-            // Vault has no internet of its own: Bloom fetches its updates, and installs them while home is showing.
+            // Vault has no internet of its own: Pane fetches its updates, and installs them while home is showing.
             VaultUpdates.installWaiting(this, store)
             VaultUpdates.check(this, store)
             sayUpdated()
@@ -781,7 +781,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private fun syncWallpaper(force: Boolean, report: ((Boolean) -> Unit)? = null) {
         if (!store.setupDone && !force) return
         // Screenshots on an emulator: its wallpaper is left alone (changing it restarts half the system and stops it);
-        // Bloom paints the backdrop itself, as it does while a wallpaper is on its way.
+        // Pane paints the backdrop itself, as it does while a wallpaper is on its way.
         if (HomeBackdrop.soft) { wallpaperOk = false; report?.invoke(false); return }
         val mode = store.backdrop
         val photo = if (mode == 2) backdrop else null
@@ -1009,6 +1009,9 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         // Widgets you removed (and didn't undo) give their spot back to Android a little later.
         mainHandler.postDelayed({ cleanUpWidgets() }, 9000L)
     }
+
+    /** Screenshots only. */
+    internal fun debugCloseWidgets() = closeWidgetEditor()
 
     private fun cleanUpWidgets() {
         if (widgetBar.isOpen) return
@@ -1372,7 +1375,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         store.savePhotoSets(store.photoSets().map { if (it.id == id) it.copy(name = name) else it })
     }
 
-    /** Deletes a set (not the first); the pill's Undo brings it back, photos and all, until Bloom next starts. */
+    /** Deletes a set (not the first); the pill's Undo brings it back, photos and all, until Pane next starts. */
     override fun deletePhotoSet(id: String) {
         if (id.isEmpty()) return
         val sets = store.photoSets()
@@ -1394,7 +1397,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     }
 
     /**
-     * When Bloom starts: sets you deleted (and didn't bring back) lose their photos now. Any other folder of
+     * When Pane starts: sets you deleted (and didn't bring back) lose their photos now. Any other folder of
      * photos that isn't on the list (an old backup was restored over it) is put back on it, never thrown away.
      */
     private fun mendPhotoSets() {
@@ -1466,7 +1469,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         }.start()
     }
 
-    /** Time for the next photo? (Called when the screen goes off and when Bloom goes to the background.) */
+    /** Time for the next photo? (Called when the screen goes off and when Pane goes to the background.) */
     private fun albumTurn(screenOff: Boolean) {
         if (store.backdrop != 2) return
         val every = store.albumEvery

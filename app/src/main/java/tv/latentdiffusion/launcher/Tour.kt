@@ -131,6 +131,7 @@ class Tour(
         }
     }
 
+    /** [at]: which step to begin on (screenshots). */
     fun show(at: Int = 0) {
         if (isOpen) return
         isOpen = true

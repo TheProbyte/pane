@@ -216,7 +216,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             setRenderEffect(null)
             return false
         }
-        // Soft focus that sharpens (everything Bloom draws: the pieces, the dot, the photo when it's ours).
+        // Soft focus that sharpens (everything Pane draws: the pieces, the dot, the photo when it's ours).
         val blur = 26f * d * (1f - smooth(0.05f, 0.75f, t))
         setRenderEffect(if (blur > 0.5f && !HomeBackdrop.soft) android.graphics.RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP) else null)
         val w = width.toFloat()
@@ -258,7 +258,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     /** A layout was put back (undo): its pieces start fresh. */
     fun forgetPieces() { pieces.forget(); invalidate() }
 
-    /** Closes the home menu (Bloom went to the background). */
+    /** Closes the home menu (Pane went to the background). */
     /** Where the dot is. */
     fun dotX() = ax
     fun dotY() = ay
@@ -4344,6 +4344,14 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             c.drawRect(0f, 0f, w, h, fill)
         }
         fill.xfermode = null
+    }
+
+    /** Screenshots only: opens one of the closer looks, as holding it does. */
+    internal fun debugCard(which: String) = when (which) {
+        "weather" -> openWeatherCard()
+        "music" -> openMusicCard()
+        "battery" -> openBatteryCard()
+        else -> openGlucoseCard()
     }
 
     // ---------------------------------------------------------------- glucose card

@@ -236,7 +236,7 @@ class Store(ctx: Context) {
         prefs.edit().putString("album_sets", a.toString()).apply()
     }
 
-    /** Sets you deleted, whose photos go the next time Bloom starts (Undo takes one back out of here). */
+    /** Sets you deleted, whose photos go the next time Pane starts (Undo takes one back out of here). */
     var setsTrash: Set<String>
         get() = prefs.getStringSet("album_trash", emptySet())?.toSet() ?: emptySet()
         set(v) = prefs.edit().putStringSet("album_trash", HashSet(v)).apply()
@@ -312,11 +312,11 @@ class Store(ctx: Context) {
     var autoUpdate: Boolean
         get() = bool("auto_update", false)
         set(v) = setBool("auto_update", v)
-    /** Keep Vault (the password manager) up to date: it has no internet, so Bloom fetches and installs its updates. */
+    /** Keep Vault (the password manager) up to date: it has no internet, so Pane fetches and installs its updates. */
     var vaultUpdates: Boolean
         get() = bool("vault_updates", true)
         set(v) = setBool("vault_updates", v)
-    /** When Bloom last looked for a newer Vault (on its own, or asked to). */
+    /** When Pane last looked for a newer Vault (on its own, or asked to). */
     var vaultCheckedAt: Long
         get() = prefs.getLong("vault_checked_at", 0L)
         set(v) = prefs.edit().putLong("vault_checked_at", v).apply()
@@ -357,7 +357,7 @@ class Store(ctx: Context) {
     var dexcomLast: String?
         get() = prefs.getString("dexcom_last", null)
         set(v) = put("dexcom_last", v)
-    /** When Bloom last tried to sign in to Dexcom (ms), so sign-ins can't pile up. */
+    /** When Pane last tried to sign in to Dexcom (ms), so sign-ins can't pile up. */
     var dexcomLoginAt: Long
         get() = prefs.getLong("dexcom_login_at", 0L)
         set(v) = prefs.edit().putLong("dexcom_login_at", v).apply()

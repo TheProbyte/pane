@@ -46,6 +46,9 @@ object DebugHooks {
         }
         s.filmStock = true
         CalendarPage.demo = plans()
+        s.notifDots = true
+        Dots.demo(emptyList())
+        a.glanceImpl.demoWeather(forecast())
         backdrop(a, photo)
         a.arc.postDelayed({ go(a, shot) }, 700L)
         return true
@@ -71,6 +74,11 @@ object DebugHooks {
         a.undoPill.dismiss()
         a.debugCloseLook()
         if (a.placer.isOpen) a.placer.close()
+        a.ask.hide()
+        a.tour.hide()
+        if (a.widgetBar.isOpen) a.debugCloseWidgets()
+        if (a.scratch.isOpen) a.scratch.debugDraw(emptyList(), false)
+        a.scratch.hide()
         a.arc.closeHomeMenu()
         if (a.calendar.isOpen) a.calendar.closeNow()
         if (a.sheet.isOpen) a.sheet.hide()
@@ -159,8 +167,100 @@ object DebugHooks {
         }, 500L)
     }
 
+    /** A made-up forecast, shaped like the real one: a cloudy evening, rain on the way. */
+    private fun forecast(): String {
+        val now = java.time.LocalDateTime.now().withMinute(0)
+        val codes = intArrayOf(2, 2, 3, 61, 61, 80, 3, 2, 1, 0, 0, 1)
+        val hours = (0 until 12).map { now.plusHours(it.toLong()) }
+        val dayCodes = intArrayOf(2, 61, 3, 0, 1, 95)
+        fun <T> list(v: Iterable<T>) = v.joinToString(",", "[", "]")
+        return """{"current":{"temperature_2m":61.2,"weather_code":2,"is_day":1},"hourly":{"time":${list(hours.map { "\"${it.toLocalDate()}T%02d:00\"".format(it.hour) })},""" +
+            """"temperature_2m":${list((0 until 12).map { 61 - it % 9 })},"weather_code":${list(codes.toList())},""" +
+            """"precipitation_probability":${list(listOf(5, 10, 30, 70, 85, 60, 25, 10, 0, 0, 0, 0))},"is_day":${list(hours.map { if (it.hour in 7..17) 1 else 0 })}},""" +
+            """"daily":{"time":${list((0L..5L).map { "\"${now.toLocalDate().plusDays(it)}\"" })},"temperature_2m_max":[64,58,60,67,70,62],"temperature_2m_min":[48,47,44,46,51,50],""" +
+            """"weather_code":${list(dayCodes.toList())},"precipitation_probability_max":[10,85,20,0,5,70],"sunrise":[],"sunset":[]}}"""
+    }
+
+    /** A made-up day of glucose: mostly in range, a rise after dinner, a dip at night. */
+    private fun readings(): List<Pair<Long, Int>> {
+        val now = System.currentTimeMillis()
+        return (287 downTo 0).map { k ->
+            val h = k / 12.0
+            val v = 118 + 34 * Math.sin(h * 0.9) + 48 * Math.exp(-(h - 7) * (h - 7) / 1.6) - 42 * Math.exp(-(h - 14) * (h - 14) / 2.0) + 4 * Math.sin(k * 1.7)
+            now - 120_000L - k * 300_000L to v.toInt()
+        }
+    }
+
+    /** An album cover of nobody's: a sun over water. */
+    private fun cover(): Bitmap {
+        val b = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        c.drawColor(Color.parseColor("#1F5F6B"))
+        p.color = Color.parseColor("#F2B84B")
+        c.drawCircle(200f, 200f, 96f, p)
+        p.color = Color.parseColor("#17444E")
+        c.drawRect(0f, 210f, 400f, 400f, p)
+        p.color = Color.parseColor("#F2B84B")
+        for (k in 0 until 6) c.drawRect(130f + 12f * k, 226f + 24f * k, 270f - 12f * k, 234f + 24f * k, p)
+        return b
+    }
+
+    /** A little house and a sun, drawn on the pad (x and y as parts of its width). */
+    private fun doodle(): List<FloatArray> = listOf(
+        floatArrayOf(0.3f, 1.2f, 0.3f, 0.95f, 0.5f, 0.78f, 0.7f, 0.95f, 0.7f, 1.2f, 0.3f, 1.2f).let { corners(it) },
+        corners(floatArrayOf(0.46f, 1.2f, 0.46f, 1.04f, 0.56f, 1.04f, 0.56f, 1.2f)),
+        FloatArray(82) { i -> val t = i / 2 / 40.0 * Math.PI * 2; if (i % 2 == 0) (0.76 + 0.07 * Math.cos(t)).toFloat() else (0.62 + 0.07 * Math.sin(t)).toFloat() },
+    )
+
+    /** Straight sides with sharp corners: the pad rounds between points, so each side gets several. */
+    private fun corners(p: FloatArray): FloatArray {
+        val out = ArrayList<Float>()
+        for (i in 0 until p.size / 2 - 1) for (k in 0..10) {
+            out.add(p[2 * i] + (p[2 * i + 2] - p[2 * i]) * k / 10f)
+            out.add(p[2 * i + 1] + (p[2 * i + 3] - p[2 * i + 1]) * k / 10f)
+        }
+        return out.toFloatArray()
+    }
+
     private fun go(a: MainActivity, shot: String) {
+        val arc = a.arc
         when (shot) {
+            "weather_card", "battery_card" -> arc.debugCard(shot.removeSuffix("_card"))
+            "music_card" -> { a.glanceImpl.demoMusic("Low Tide", "The Made Up Band", cover()); arc.debugCard("music") }
+            "glucose_card", "glucose_day" -> {
+                a.store.glucoseSpan = if (shot == "glucose_day") 24 else 3
+                a.glucoseImpl.demo(readings())
+                arc.applySettings()
+                arc.postDelayed({ arc.debugCard("glucose") }, 300L)
+            }
+            "dots" -> {
+                Dots.demo(a.repo.apps.filterIndexed { i, _ -> i % 2 == 0 })
+                arc.postDelayed({ hold(a, 120f) }, 500L)
+            }
+            "search_plan" -> { a.openSearch(); a.sheet.postDelayed({ a.sheet.debugType("dinner friday 7pm") }, 700L) }
+            "search_dots" -> { Dots.demo(a.repo.apps.filterIndexed { i, _ -> i % 2 == 0 }); a.openSearch() }
+            "pad", "pad_pen" -> { a.scratch.open(); a.scratch.postDelayed({ a.scratch.debugDraw(doodle(), shot == "pad_pen") }, 700L) }
+            "pin" -> {
+                a.scratch.open()
+                a.scratch.postDelayed({ a.scratch.debugDraw(doodle(), false); a.scratch.debugPin() }, 900L)
+            }
+            "widgets" -> a.openWidgetEditor()
+            "ask" -> a.ask.pick("Photo sets", "", listOf("Everyday", "Snow", "Found photos"), listOf("12 photos", "5 photos", "1 photo"), 1) {}
+            "plan" -> a.plans.debugCard(java.time.LocalDate.now().plusDays(2))
+            "tour" -> a.tour.show()
+            "tour_dot" -> a.tour.show(1)
+            "tour_search" -> { a.tour.show(2); a.tour.postDelayed({ a.openSearch() }, 900L) }
+            "profiles" -> {
+                if (a.profiles().size < 2) { a.newProfile(); a.renameProfile(a.store.profile, "Evening") }
+                a.openSettings()
+                a.setup.postDelayed({ a.setup.debugPage(0) }, 600L)
+                a.setup.postDelayed({ a.setup.debugScroll("PROFILES") }, 1500L)
+            }
+            "menu_more" -> {
+                if (a.profiles().size < 2) { a.newProfile(); a.renameProfile(a.store.profile, "Evening") }
+                arc.openHomeMenuAt(arc.width * 0.5f, arc.height * 0.4f)
+            }
             "home", "grain", "grain_dawn", "grain_sunset", "grain_night" -> {}
             "hold", "grain_hold" -> hold(a, 0f)
             "hold_ring", "grain_hold_ring" -> hold(a, 120f)

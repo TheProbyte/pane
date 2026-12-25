@@ -4,9 +4,9 @@ import android.view.View
 import kotlin.math.max
 
 /**
- * Bloom's motion. Every moving thing uses one of these springs (the same table Notes, Crate and Chime took
+ * Pane's motion. Every moving thing uses one of these springs (the same table Notes, Crate and Chime took
  * from here); views step them each frame and redraw only while one is still moving. Two speeds apply to all
- * of it: Bloom's own Animation setting ([speed]: Calm 0.72×, Normal 1×, Snappy 1.4×, Even snappier 2×) and
+ * of it: Pane's own Animation setting ([speed]: Calm 0.72×, Normal 1×, Snappy 1.4×, Even snappier 2×) and
  * the phone's animation scale ([scale]: with animations off, things land at once).
  */
 object Motion {
@@ -68,7 +68,7 @@ object Motion {
     }
 
     /**
-     * Frame timing for springs: seconds since the last frame, kept sane after a pause, at Bloom's Animation
+     * Frame timing for springs: seconds since the last frame, kept sane after a pause, at Pane's Animation
      * speed and the phone's animation scale (off: one step lands it).
      */
     class Clock {

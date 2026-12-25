@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Opens each of Bloom's screens in a debug build on an emulator (a drawn photo, whatever apps it has)
+# Opens each of Pane's screens in a debug build on an emulator (a drawn photo, whatever apps it has)
 # and saves a screenshot. Usage: screens.sh <debug.apk> <out dir>
 set -u
 A="$ANDROID_HOME/platform-tools/adb"
@@ -50,7 +50,9 @@ crashes() {
 
 shot welcome 8
 shot home 9
-for s in hold hold_ring search settings settings_0 settings_1 settings_2 calendar calendar_april menu undo look place grain grain_dawn grain_sunset grain_night grain_hold grain_hold_ring; do
+for s in hold hold_ring dots search search_plan search_dots settings settings_0 settings_1 settings_2 settings_3 settings_4 settings_5 settings_6 profiles \
+  calendar calendar_april plan menu menu_more ask undo look place weather_card battery_card music_card glucose_card glucose_day pad pad_pen \
+  tour tour_dot tour_search widgets grain grain_dawn grain_sunset grain_night grain_hold grain_hold_ring pin; do
   shot "$s"
 done
 # With the phone's animations off (Remove animations), everything should land at once and still look right.
@@ -62,3 +64,8 @@ for s in home settings calendar undo; do
   snap "still_$s"
 done
 crashes
+# Small copies, for the shots branch (screens.yml puts them there).
+if command -v convert > /dev/null; then
+  mkdir -p "$OUT/small"
+  for f in "$OUT"/*.png; do convert "$f" -resize 540x -quality 84 "$OUT/small/$(basename "$f" .png).jpg" || true; done
+fi

@@ -465,6 +465,9 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
     /** Holding an app: (app, opened from the app list). */
     var onAppMenu: ((AppEntry, Boolean) -> Unit)? = null
 
+    /** Screenshots only: as if [q] had been typed. */
+    internal fun debugType(q: String) { search.setText(q); search.setSelection(q.length) }
+
     /** Start picking several apps (to hide), beginning with [app]. */
     fun startSelecting(app: AppEntry) {
         if (mode != Mode.SEARCH) return

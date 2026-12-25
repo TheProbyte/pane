@@ -67,7 +67,7 @@ class HomePieces(private val view: View, private val env: Env) {
         val joinA = Spring(0f, 240f, 0.62f)
         /** The group it just left, while its glass pulls away from it. */
         var oldGroup = 0
-        /** Seen once already (so joined pills don't replay their merge every time Bloom starts). */
+        /** Seen once already (so joined pills don't replay their merge every time Pane starts). */
         var started = false
         /** Its own size at scale 1 (px). */
         var nw = 0f

@@ -180,9 +180,14 @@ class Plans(
     /** A card for [day]: type the plan, see when it lands as you type, pick the calendar. */
     fun card(day: LocalDate) = whenAllowed { WORKER.execute { val cals = calendars(); main.post { build(day, cals) } } }
 
-    private fun build(day: LocalDate, cals: List<Cal>) {
+    /** Screenshots only: the card with two made-up calendars and a plan typed. */
+    internal fun debugCard(day: LocalDate) {
+        build(day, listOf(Cal(-7L, "Personal", "", 0), Cal(-8L, "Church", "", 0)), "Setup at 8am for 2 hours")
+    }
+
+    private fun build(day: LocalDate, cals: List<Cal>, typed: String = "") {
         var cal = chosen(cals)?.id
-        val field = ask.field("Dinner at 7")
+        val field = ask.field("Dinner at 7", typed)
         val whenLine = ask.words("")
         val dayWord = day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
         fun found() = PlanWords.read(field.text.toString(), base = day)

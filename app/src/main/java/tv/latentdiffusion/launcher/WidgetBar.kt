@@ -959,7 +959,7 @@ class WidgetBar(
         card.type(field)
     }
 
-    /** Bloom's card, for typing an exact number in (closed along with the bar). */
+    /** Pane's card, for typing an exact number in (closed along with the bar). */
     var ask: Ask? = null
 
     // ---------------------------------------------------------------- where it sits

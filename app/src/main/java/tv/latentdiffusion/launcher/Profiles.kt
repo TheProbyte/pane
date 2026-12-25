@@ -111,7 +111,7 @@ object Profiles {
         return out
     }
 
-    /** Forgets what deleted profiles left behind (when Bloom starts, so Undo has had its chance). */
+    /** Forgets what deleted profiles left behind (when Pane starts, so Undo has had its chance). */
     fun sweep(ctx: Context, store: Store) {
         val ids = list(store).map { it.id }.toSet()
         store.dropProfileSnaps(ids)

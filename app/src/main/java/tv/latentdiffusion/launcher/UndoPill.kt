@@ -137,7 +137,7 @@ class UndoPill(
         hideIn(forMs)
     }
 
-    /** Frosted glass like the rest of Bloom (the home photo blurred through it, a light top edge). */
+    /** Frosted glass like the rest of Pane (the home photo blurred through it, a light top edge). */
     private fun applyLook() {
         val src = try { glassSource() } catch (e: Exception) { null }
         if (src?.second === glassFor && (src != null) == (background is GlassDrawable)) return

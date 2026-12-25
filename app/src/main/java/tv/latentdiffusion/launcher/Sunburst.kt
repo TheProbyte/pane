@@ -16,7 +16,7 @@ import kotlin.math.sin
 /**
  * Home with film grain and no photo: a 70s sunburst behind the clock, in the ring colours, that follows the
  * day. Low and wide at dawn, high and pale at noon, wide and orange at sunset; at night, stars and the moon.
- * Where the sun sits comes from the sunrise and sunset Bloom already works out ([Night.sunTimes]).
+ * Where the sun sits comes from the sunrise and sunset Pane already works out ([Night.sunTimes]).
  *
  * Kept cheap: the sky is worked out once a minute and recorded into two [RenderNode]s (the still part, and
  * the rays). A frame only replays them, the rays turned a little; nothing is made per frame. The rays turn
@@ -93,7 +93,7 @@ class Sunburst(private val d: Float) {
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     /**
-     * Draws the sky. [held]: the dot is being held (the rays turn). [lat], [lon]: the last place Bloom knew.
+     * Draws the sky. [held]: the dot is being held (the rays turn). [lat], [lon]: the last place Pane knew.
      * Returns true while the rays are turning (so the screen keeps redrawing only then).
      */
     fun draw(c: Canvas, vw: Int, vh: Int, lat: Float, lon: Float, held: Boolean, now: Long): Boolean {
