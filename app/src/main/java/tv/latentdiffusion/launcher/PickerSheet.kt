@@ -866,6 +866,15 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
             edge.shader = null
             Glyph.drawInside(canvas, a, cx, cy, r, if (picked) 0.6f else 1f, Retro.RING[1], 0f)
             if (picked) canvas.drawCircle(cx, cy, width / 2f - ring.strokeWidth / 2f, ring)
+            else if (a.badge) {
+                // Something's waiting from it: the same small dot as on home.
+                val bx = cx + r * 0.72f
+                val by = cy - r * 0.72f
+                disc.color = Retro.withAlpha(Retro.BG, 0.75f)
+                canvas.drawCircle(bx, by, 6.6f * dd, disc)
+                disc.color = Retro.RETRO_RING[0]
+                canvas.drawCircle(bx, by, 5f * dd, disc)
+            }
         }
     }
 }

@@ -243,7 +243,7 @@ class IconMenu(
         t.text = text
         t.typeface = Fonts.bodyMedium
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        t.setTextColor(if (text.startsWith("Delete")) Retro.RING[0] else Retro.INK)
+        t.setTextColor(if (text.startsWith("Delete") || text == "Uninstall") Retro.RING[0] else Retro.INK)
         t.setPadding(dp(10), dp(13), dp(10), dp(13))
         // A soft glass press, instead of nothing.
         t.background = android.graphics.drawable.StateListDrawable().apply {

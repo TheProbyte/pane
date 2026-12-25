@@ -57,6 +57,8 @@ class AppEntry(
 
     /** The app's own background (what it shows while starting), so opening it can blend into it. 0 = unknown. */
     @Volatile var bgColor: Int = 0
+    /** Something's waiting from it in the notification shade: a small dot sits on its icon. */
+    @Volatile var badge = false
     @Volatile var bgTried = false
 }
 
@@ -150,7 +152,35 @@ class AppRepo(private val ctx: Context, private val store: Store) {
         apps = list
         byKey.clear()
         list.forEach { byKey[it.key] = it }
+        markBadges()
     }
+
+    /** Puts each app's dot on or off as [Dots] has it. */
+    fun markBadges() {
+        val on = store.notifDots
+        for (a in apps) a.badge = on && Dots.has(a)
+    }
+
+    /** What an app offers when you hold it ("New message", "Scan"): its own shortcuts, the first [max]. */
+    fun shortcuts(app: AppEntry, max: Int): List<android.content.pm.ShortcutInfo> {
+        if (app.isWeb || app.isShortcut || !launcherApps.hasShortcutHostPermission()) return emptyList()
+        return try {
+            val q = LauncherApps.ShortcutQuery().setPackage(app.component.packageName).setActivity(app.component)
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+            launcherApps.getShortcuts(q, app.user).orEmpty().filter { it.isEnabled && !(it.shortLabel ?: it.longLabel).isNullOrBlank() }
+                .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank })).take(max)
+        } catch (e: Exception) { emptyList() }
+    }
+
+    fun openShortcut(s: android.content.pm.ShortcutInfo): Boolean = try {
+        launcherApps.startShortcut(s, null, null)
+        true
+    } catch (e: Exception) { false }
+
+    /** An app you installed yourself (one that came with the phone can't be uninstalled). */
+    fun removable(app: AppEntry): Boolean = !app.isWeb && !app.isShortcut && try {
+        launcherApps.getApplicationInfo(app.component.packageName, 0, app.user).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0
+    } catch (e: Exception) { false }
 
     /** Loads the app list right away (first start only). */
     fun reload() = publish(load())

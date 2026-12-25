@@ -61,6 +61,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private var backdropGen = 0
     private val lookFile by lazy { File(filesDir, HomeBackdrop.LOOK_FILE) }
     internal lateinit var undoPill: UndoPill
+    /** Home as it was, melting into home as it is (the next photo, another set or profile). */
+    private lateinit var veil: Veil
     /** Bloom's own card for asking and telling (never the phone's dialogs). */
     internal lateinit var ask: Ask
     private lateinit var iconMenu: IconMenu
@@ -105,7 +107,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> albumTurn(screenOff = true)
+                Intent.ACTION_SCREEN_OFF -> { profileTurn(); albumTurn(screenOff = true) }
                 Intent.ACTION_USER_PRESENT -> unlocked()
             }
         }
@@ -156,6 +158,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
                 if (today != tickDay) { tickDay = today; if (::portrait.isInitialized) portrait.refresh() }
                 // Keeps the weather (and the rain on the glass) fresh while the home screen stays up; it's at most every half hour.
                 if (::glanceImpl.isInitialized) glanceImpl.refreshWeather(false)
+                profileTurn()
             } else arc.timeChanged()
             night.update()
         }
@@ -237,6 +240,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         night = NightOverlay(this, store)
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         root.addView(arc, FrameLayout.LayoutParams(match, match))
+        veil = Veil(this) { c -> drawHomeForGlass(c) }
+        root.addView(veil, FrameLayout.LayoutParams(match, match))
         // Real Android widgets sit right over their pieces.
         widgetLayer = WidgetLayer(this, widgetHost, widgetMgr)
         // Holding a real widget opens the home menu, the same as holding anywhere else.
@@ -350,6 +355,9 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         root.addView(ask, FrameLayout.LayoutParams(match, match))
         widgetBar.ask = ask
         mendPhotoSets()
+        Profiles.sweep(this, store)
+        Dots.onChange = { dotsChanged() }
+        repo.markBadges()
         sheet.onAppMenu = { app, fromList -> openIconMenu(app, fromList) }
         root.addView(night, FrameLayout.LayoutParams(match, match))
         setContentView(root)
@@ -398,6 +406,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }, Context.RECEIVER_NOT_EXPORTED)
+        profileTurn()
         glanceImpl.start()
         chimeImpl.start()
         if (glucoseImpl.enabled) glucoseImpl.start()
@@ -840,6 +849,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
                     if (::setup.isInitialized && setup.isShowing) { setup.refreshAll(); setup.backdropChanged() }
                     if (::lookEditor.isInitialized) lookEditor.backdropChanged()
                     if (::arc.isInitialized) { arc.backdropGeometryChanged(); updateSubject(false) }
+                    if (::veil.isInitialized) veil.lift()
                 }
             }
         }.start()
@@ -963,7 +973,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         if (widgetBar.isOpen) return
         // An undo might still bring a widget back: try again once it's gone.
         if (undoPill.showing) { mainHandler.postDelayed({ cleanUpWidgets() }, 6000L); return }
-        val used = arc.widgetIdsInUse()
+        val used = arc.widgetIdsInUse() + Profiles.widgetIds(store)
         try {
             for (id in widgetHost.appWidgetIds) if (id !in used) widgetHost.deleteAppWidgetId(id)
         } catch (e: Exception) { }
@@ -973,6 +983,9 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     override fun homeAction(key: String) {
         when (key) {
+            "next" -> nextPhoto()
+            "sets" -> pickSet()
+            "profiles" -> pickProfile()
             "look" -> openLookEditor()
             "widgets" -> openWidgetEditor()
             "photo" -> pickPhoto()
@@ -1174,6 +1187,10 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     /** Hold an app: pick its icon style, use a picture, and (from the app list) hide it or pick several. */
     private fun openIconMenu(app: AppEntry, fromList: Boolean) {
         val acts = ArrayList<Pair<String, () -> Unit>>()
+        for (s in repo.shortcuts(app, 3)) acts.add((s.shortLabel ?: s.longLabel).toString() to {
+            sheet.hide()
+            if (!repo.openShortcut(s)) toast("Couldn't open that.")
+        })
         acts.add("Use a picture instead…" to { pickIconPicture(app) })
         if (CustomIcons.has(this, app.key)) acts.add("Back to the app's own icon" to { resetIconPicture(app) })
         if (fromList) {
@@ -1185,6 +1202,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         }
         if (app.isWeb) acts.add("Delete web app" to { deleteWebApp(app) })
         else if (!app.isShortcut) acts.add("App info" to { openAppInfo(app) })
+        if (repo.removable(app)) acts.add("Uninstall" to { uninstall(app) })
         iconMenu.show(app, acts) { ov ->
             store.setIconOverride(app.key, ov)
             iconsChanged()
@@ -1292,6 +1310,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         store.albumSet = id
         store.albumCurrent = ""
         val files = albumFiles()
+        if (files.isNotEmpty() && !setup.isShowing) veil.drop()
         if (files.isNotEmpty()) useAlbumPhoto(files.firstOrNull { it.name == target.current }?.name ?: files.first().name)
         if (setup.isShowing) setup.refreshAll()
     }
@@ -1424,13 +1443,178 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             else -> false
         }
         if (!due) return
+        useAlbumPhoto(nextPhotoName(files))
+    }
+
+    /** The one after the photo showing (or any other, on Shuffle). */
+    private fun nextPhotoName(files: List<File>): String {
         val cur = files.indexOfFirst { it.name == store.albumCurrent }
         val next = if (store.albumShuffle) {
             var k: Int
             do { k = kotlin.random.Random.nextInt(files.size) } while (k == cur)
             k
         } else (cur + 1) % files.size
-        useAlbumPhoto(files[next].name)
+        return files[next].name
+    }
+
+    /** The hold menu's Next photo: this one melts into it. */
+    private fun nextPhoto() {
+        val files = albumFiles()
+        if (files.size < 2) return
+        veil.drop()
+        useAlbumPhoto(nextPhotoName(files))
+    }
+
+    override fun menuExtras(): Set<String> {
+        val out = HashSet<String>()
+        if (store.backdrop == 2 && albumFiles().size > 1) out.add("next")
+        if (store.photoSets().size > 1) out.add("sets")
+        if (Profiles.list(store).size > 1) out.add("profiles")
+        return out
+    }
+
+    private fun pickSet() {
+        val sets = store.photoSets()
+        ask.pick("Photo sets", "", sets.map { it.name.ifBlank { "Untitled" } }, sets.map { set ->
+            val n = File(filesDir, if (set.id.isEmpty()) "album" else "sets/${set.id}").list()?.count { it.endsWith(".jpg") } ?: 0
+            if (n == 1) "1 photo" else "$n photos"
+        }, sets.indexOfFirst { it.id == store.albumSet }) { switchPhotoSet(sets[it].id) }
+    }
+
+    private fun pickProfile() {
+        val all = Profiles.list(store)
+        ask.pick("Profiles", "", all.map { it.name.ifBlank { "Untitled" } }, all.map { p ->
+            Profiles.TIMES.indexOf(p.from).takeIf { it > 0 }?.let { "Comes in at ${Profiles.TIME_NAMES[it]}" }
+        }, all.indexOfFirst { it.id == store.profile }) { switchProfile(all[it].id) }
+    }
+
+    // ---------------------------------------------------------------- profiles
+
+    override fun profiles(): List<Profiles.Profile> = Profiles.list(store)
+
+    override fun switchProfile(id: String) = switchProfile(id, quiet = setup.isShowing)
+
+    /** Leaves this profile as it is now and brings [id] back as it was left. [quiet]: no word about it (the time of day did it). */
+    private fun switchProfile(id: String, quiet: Boolean) {
+        val before = store.profile
+        val to = Profiles.list(store).firstOrNull { it.id == id } ?: return
+        if (id == before) return
+        if (!setup.isShowing) veil.drop()
+        rememberSetPhoto()
+        Profiles.keep(this, store, backdropFile)
+        val back = Profiles.put(this, store, id)
+        store.profile = id
+        store.profileAt = System.currentTimeMillis()
+        if (back != null) showProfile(back) else veil.lift()
+        if (!quiet) undoPill.show(to.name.ifBlank { "Untitled" }, Retro.RING[1]) { switchProfile(before, quiet = true) }
+        if (setup.isShowing) setup.refreshAll()
+    }
+
+    /** The set in use writes down which photo it's on. */
+    private fun rememberSetPhoto() =
+        store.savePhotoSets(store.photoSets().map { if (it.id == store.albumSet) it.copy(current = store.albumCurrent) else it })
+
+    /** A profile's settings are back in place: home catches up with all of it. */
+    private fun showProfile(back: Profiles.Back) {
+        store.albumSet = back.set ?: ""
+        store.albumCurrent = back.current.takeIf { it.isNotEmpty() && File(albumDir, it).exists() } ?: ""
+        HomeBackdrop.look = HomeBackdrop.lookFrom(store)
+        val files = albumFiles()
+        when {
+            store.backdrop != 2 -> { loadBackdrop(); arc.post { veil.lift() } }
+            store.albumCurrent.isNotEmpty() -> useAlbumPhoto(store.albumCurrent)
+            back.photo != null -> Thread {
+                try { back.photo.copyTo(backdropFile, overwrite = true) } catch (e: Exception) { }
+                runOnUiThread { loadBackdrop() }
+            }.start()
+            files.isNotEmpty() -> useAlbumPhoto(files.first().name)
+            else -> { loadBackdrop(); arc.post { veil.lift() } }
+        }
+        applyRingColors()
+        arc.forgetPieces()
+        settingsChanged()
+        arc.dataChanged()
+        if (sheet.isOpen) sheet.refresh()
+        if (back.fontChanged) {
+            // The app's own letters are set when it's built, so it's built again.
+            Fonts.init(this, store.appFont)
+            reopenSettings = setup.isShowing
+            recreate()
+        }
+    }
+
+    /** A profile's time came while you were away from it: it's in place before you see home. */
+    private fun profileTurn() {
+        val (id, at) = Profiles.due(store) ?: return
+        if (id == store.profile || at <= store.profileAt) return
+        if (setup.isShowing || widgetBar.isOpen || lookEditor.isOpen || placer.isOpen || ask.isOpen || sheet.isOpen || iconMenu.isOpen ||
+            scratch.isOpen || calendar.isOpen || tour.isOpen || !arc.resting) return
+        switchProfile(id, quiet = true)
+    }
+
+    override fun newProfile() {
+        val all = Profiles.list(store)
+        if (all.size >= Profiles.MAX) { status("That's ${Profiles.MAX} profiles, the most it keeps. Delete one to make another."); return }
+        Profiles.keep(this, store, backdropFile)
+        var n = all.size + 1
+        while (all.any { it.name == "Profile $n" }) n++
+        val id = "p${System.currentTimeMillis()}"
+        Profiles.save(store, all + Profiles.Profile(id, "Profile $n", -1))
+        store.profile = id
+        store.profileAt = System.currentTimeMillis()
+        if (setup.isShowing) setup.refreshAll()
+        status("A copy of this home. Whatever you change now belongs to it.")
+    }
+
+    override fun renameProfile(id: String, name: String) = Profiles.edit(store, id) { Profiles.Profile(it.id, name, it.from) }
+
+    override fun timeProfile(id: String, from: Int) {
+        Profiles.edit(store, id) { Profiles.Profile(it.id, it.name, from) }
+        // Nothing jumps right away: the next time that comes round counts.
+        store.profileAt = System.currentTimeMillis()
+    }
+
+    override fun deleteProfile(id: String) {
+        if (id.isEmpty()) return
+        val all = Profiles.list(store)
+        val at = all.indexOfFirst { it.id == id }
+        if (at < 0) return
+        val gone = all[at]
+        val wasOn = store.profile == id
+        if (wasOn) switchProfile("", quiet = true)
+        Profiles.save(store, Profiles.list(store).filter { it.id != id })
+        if (setup.isShowing) setup.refreshAll()
+        undoPill.show("Deleted ${gone.name.ifBlank { "the profile" }}", Retro.RING[1]) {
+            val now = Profiles.list(store).toMutableList()
+            if (now.none { it.id == id }) now.add(at.coerceAtMost(now.size), gone)
+            Profiles.save(store, now)
+            if (wasOn) switchProfile(id, quiet = true)
+            if (setup.isShowing) setup.refreshAll()
+        }
+    }
+
+    // ---------------------------------------------------------------- dots, app shortcuts
+
+    override fun dotsChanged() {
+        repo.markBadges()
+        arc.invalidate()
+        if (sheet.isOpen) sheet.refreshIcons()
+    }
+
+    override fun appShortcuts(app: AppEntry): List<ArcView.AppShortcut> {
+        val la = getSystemService(LauncherApps::class.java)
+        return repo.shortcuts(app, 4).map { s ->
+            val icon = try { la?.getShortcutIconDrawable(s, resources.displayMetrics.densityDpi)?.mutate() } catch (e: Exception) { null }
+            ArcView.AppShortcut((s.shortLabel ?: s.longLabel).toString(), icon) { if (!repo.openShortcut(s)) toast("Couldn't open that.") }
+        }
+    }
+
+    override fun removable(app: AppEntry): Boolean = repo.removable(app)
+
+    /** Android asks the one question itself, then the app list catches up. */
+    override fun uninstall(app: AppEntry) {
+        val i = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.component.packageName, null)).putExtra(Intent.EXTRA_USER, app.user)
+        if (!startSafely(i)) toast("Couldn't uninstall ${app.label}.")
     }
 
     /** Opens the picked photos into the album (downsized like the backdrop), then shows one if there's no photo yet. */

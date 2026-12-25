@@ -28,9 +28,9 @@ object Backup {
     private const val INFO = "pane.json"
     private const val BACKDROP = "backdrop.jpg"
     /** The folders of files that travel along, each with its files directly inside (sets has one folder per set). */
-    private val FOLDERS = listOf("album", "sets", "icons", "webicons", "doodles")
+    private val FOLDERS = listOf("album", "sets", "icons", "webicons", "doodles", "profiles")
     /** What may be in the zip: nothing that climbs out of its folder. */
-    private val OK = Regex("(album|icons|webicons|doodles)/[A-Za-z0-9._-]+|sets/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+|backdrop\\.jpg|pane\\.json")
+    private val OK = Regex("(album|icons|webicons|doodles|profiles)/[A-Za-z0-9._-]+|sets/[A-Za-z0-9_-]+/[A-Za-z0-9._-]+|backdrop\\.jpg|pane\\.json")
 
     /** Writes it all to [out]; returns how many photos went in. */
     fun write(ctx: Context, prefs: JSONObject, out: OutputStream): Int {

@@ -150,6 +150,53 @@ class Store(ctx: Context) {
         get() = prefs.getLong("weather_time", 0L)
         set(v) = prefs.edit().putLong("weather_time", v).apply()
 
+    // ---- Profiles (see Profiles)
+    var profilesJson: String
+        get() = prefs.getString("profile_list", "[]") ?: "[]"
+        set(v) = prefs.edit().putString("profile_list", v).apply()
+    /** The profile in use ("" the first). */
+    var profile: String
+        get() = prefs.getString("profile_now", "") ?: ""
+        set(v) = prefs.edit().putString("profile_now", v).apply()
+    /** When you (or the time of day) last switched (ms). */
+    var profileAt: Long
+        get() = prefs.getLong("profile_at", 0L)
+        set(v) = prefs.edit().putLong("profile_at", v).apply()
+
+    fun profileSnap(id: String): org.json.JSONObject? = try {
+        prefs.getString("profile_snap_$id", null)?.let { org.json.JSONObject(it) }
+    } catch (e: Exception) { null }
+
+    fun setProfileSnap(id: String, o: org.json.JSONObject) = prefs.edit().putString("profile_snap_$id", o.toString()).apply()
+
+    fun dropProfileSnaps(keep: Set<String>) {
+        val gone = prefs.all.keys.filter { it.startsWith("profile_snap_") && it.removePrefix("profile_snap_") !in keep }
+        if (gone.isEmpty()) return
+        val e = prefs.edit()
+        for (k in gone) e.remove(k)
+        e.apply()
+    }
+
+    /** The settings [mine] matches, as JSON. */
+    fun pick(mine: Regex): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        for ((k, v) in prefs.all) if (mine.matches(k)) pack(v)?.let { out.put(k, it) }
+        return out
+    }
+
+    /** Replaces the settings [mine] matches with [json]'s, all at once ([except] stay as they are). */
+    fun putBack(mine: Regex, json: org.json.JSONObject, except: Set<String>) {
+        val e = prefs.edit()
+        for (k in prefs.all.keys) if (mine.matches(k) && k !in except) e.remove(k)
+        for (k in json.keys()) if (mine.matches(k) && k !in except) json.optJSONObject(k)?.let { unpack(e, k, it) }
+        e.commit()
+    }
+
+    /** A small dot on apps (and their rings) with something waiting in the notification shade. */
+    var notifDots: Boolean
+        get() = bool("notif_dots", true)
+        set(v) = setBool("notif_dots", v)
+
     // ---- Photos that take turns as the backdrop
     /** How often the next one comes in: 0 off, 1 each unlock, 2 hourly, 3 every 3 hours, 4 daily, 5 weekly. */
     var albumEvery: Int
@@ -480,19 +527,39 @@ class Store(ctx: Context) {
         val out = org.json.JSONObject()
         for ((k, v) in prefs.all) {
             if (k.startsWith("dexcom_") || k in setOf("weather_cache", "weather_time", "weather_json", "verse_text", "verse_day", "look_sig", "subject_sig", "album_trash", "notes_text")) continue
-            val o = org.json.JSONObject()
-            when (v) {
-                is Boolean -> o.put("t", "b").put("v", v)
-                is Int -> o.put("t", "i").put("v", v)
-                is Long -> o.put("t", "l").put("v", v)
-                is Float -> o.put("t", "f").put("v", v.toDouble())
-                is String -> o.put("t", "s").put("v", v)
-                is Set<*> -> o.put("t", "set").put("v", org.json.JSONArray(v.map { it.toString() }))
-                else -> continue
-            }
-            out.put(k, o)
+            out.put(k, pack(v) ?: continue)
         }
         return out
+    }
+
+    /** One setting with its kind, so it comes back as the same kind. */
+    private fun pack(v: Any?): org.json.JSONObject? {
+        val o = org.json.JSONObject()
+        return when (v) {
+            is Boolean -> o.put("t", "b").put("v", v)
+            is Int -> o.put("t", "i").put("v", v)
+            is Long -> o.put("t", "l").put("v", v)
+            is Float -> o.put("t", "f").put("v", v.toDouble())
+            is String -> o.put("t", "s").put("v", v)
+            is Set<*> -> o.put("t", "set").put("v", org.json.JSONArray(v.map { it.toString() }))
+            else -> null
+        }
+    }
+
+    private fun unpack(e: android.content.SharedPreferences.Editor, k: String, o: org.json.JSONObject): Boolean {
+        when (o.optString("t")) {
+            "b" -> e.putBoolean(k, o.optBoolean("v"))
+            "i" -> e.putInt(k, o.optInt("v"))
+            "l" -> e.putLong(k, o.optLong("v"))
+            "f" -> e.putFloat(k, o.optDouble("v").toFloat())
+            "s" -> e.putString(k, o.optString("v"))
+            "set" -> {
+                val a = o.optJSONArray("v") ?: return false
+                e.putStringSet(k, (0 until a.length()).map { a.optString(it) }.toHashSet())
+            }
+            else -> return false
+        }
+        return true
     }
 
     /**
@@ -508,19 +575,7 @@ class Store(ctx: Context) {
         for (k in json.keys()) {
             if (stays(k)) continue
             val o = json.optJSONObject(k) ?: continue
-            when (o.optString("t")) {
-                "b" -> e.putBoolean(k, o.optBoolean("v"))
-                "i" -> e.putInt(k, o.optInt("v"))
-                "l" -> e.putLong(k, o.optLong("v"))
-                "f" -> e.putFloat(k, o.optDouble("v").toFloat())
-                "s" -> e.putString(k, o.optString("v"))
-                "set" -> {
-                    val a = o.optJSONArray("v") ?: continue
-                    e.putStringSet(k, (0 until a.length()).map { a.optString(it) }.toHashSet())
-                }
-                else -> continue
-            }
-            n++
+            if (unpack(e, k, o)) n++
         }
         e.commit()
         return n

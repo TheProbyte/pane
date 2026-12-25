@@ -124,8 +124,15 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         /** Fetch fresh weather (for the forecast card) if what we have is old. */
         fun refreshWeatherIfOld()
         fun deleteWebApp(app: AppEntry)
+        /** What an app offers when it's held (its own shortcuts), its label, picture and how to open it. */
+        fun appShortcuts(app: AppEntry): List<AppShortcut>
+        fun removable(app: AppEntry): Boolean
+        fun uninstall(app: AppEntry)
+        /** What the hold menu can switch right now: "next", "sets", "profiles". */
+        fun menuExtras(): Set<String>
     }
 
+    class AppShortcut(val label: String, val icon: android.graphics.drawable.Drawable?, val open: () -> Unit)
     class FolderInfo(val id: Int, val name: String, val apps: List<AppEntry>)
 
     private val d = resources.displayMetrics.density
@@ -256,6 +263,10 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     fun dotX() = ax
     fun dotY() = ay
 
+    /** Nothing's being held, opened or arranged: home may change underneath. */
+    val resting get() = !dragging && !menuOpen && folder == null && !homeMenu.isOpen && !editingWidgets && !placing && !revealing &&
+        !gCardOpen && !mCardOpen && !wCardOpen && !bCardOpen
+
     fun closeHomeMenu() { if (homeMenu.isOpen) homeMenu.close() }
 
     /** Shows rain for a moment (rain on the glass then follows the real weather). */
@@ -379,6 +390,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     private val menuRect = RectF()
     private val menuLabels = ArrayList<String>()
     private val menuActions = ArrayList<() -> Unit>()
+    /** The app's own shortcuts come first, each with its picture (null further down, for Pane's rows). */
+    private val menuPics = ArrayList<android.graphics.drawable.Drawable?>()
     private var menuDown = -1
     private val menuRowH get() = 50f * d
     private val menuHeadH get() = 36f * d
@@ -2443,6 +2456,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             invalidate()
             host.homeAction("toggled:$key")
         }
+        override fun extras(): Set<String> = host.menuExtras()
         override fun safeTop(): Float = editorEnv.safeTop()
     }
     private val homeMenu: HomeMenu = HomeMenu(this, menuEnv)
@@ -3467,6 +3481,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             c.save()
             c.scale(scale, scale, x, y)
             c.drawText(sNames[i], x, y - (fmCache.ascent + fmCache.descent) / 2f, catPaint)
+            if (ringBadge(i)) drawBadge(c, x + catPaint.measureText(sNames[i]) / 2f + 8f * d, y + fmCache.ascent * 0.42f, 3.6f * d, p.coerceIn(0f, 1f))
             c.restore()
         }
     }
@@ -3500,6 +3515,26 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             c.drawLine(x - k, y, x + k, y, stroke)
             c.drawLine(x, y - k, x, y + k, stroke)
         }
+        if (app != null && app.badge) drawBadge(c, x + radius * 0.72f, y - radius * 0.72f, (radius * 0.2f).coerceIn(3.5f * d, 6f * d), a)
+    }
+
+    /** Something's waiting: a small bright dot, with a dark rim so it reads on any icon. */
+    private fun drawBadge(c: Canvas, x: Float, y: Float, r: Float, a: Float) {
+        if (a <= 0.02f) return
+        fill.color = Retro.withAlpha(Retro.BG, 0.75f * a)
+        c.drawCircle(x, y, r + 1.6f * d, fill)
+        fill.color = Retro.withAlpha(Retro.RETRO_RING[0], a)
+        c.drawCircle(x, y, r, fill)
+    }
+
+    /** An app (or one in a folder) on ring [r] has something waiting. */
+    private fun ringBadge(r: Int): Boolean {
+        for (j in 0 until slots) {
+            if (sSlot[r][j]?.badge == true) return true
+            val f = sFolder[r][j] ?: continue
+            for (app in f.apps) if (app.badge) return true
+        }
+        return false
     }
 
     /** A folder looks like a slot with up to four tiny apps inside. */
@@ -3511,6 +3546,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             val cy = y + FOLDER_DY[k] * q * 0.95f
             Glyph.drawInside(c, f.apps[k], cx, cy, q, a, ringColor, 0f)
         }
+        for (app in f.apps) if (app.badge) { drawBadge(c, x + radius * 0.72f, y - radius * 0.72f, (radius * 0.2f).coerceIn(3.5f * d, 6f * d), a); break }
     }
 
     /** Under a rising bubble: its shadow dropping away, and a ripple in the glass where it surfaces. */
@@ -4426,7 +4462,9 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val m = menu ?: return
         menuLabels.clear()
         menuActions.clear()
-        fun add(label: String, action: () -> Unit) { menuLabels.add(label); menuActions.add(action) }
+        menuPics.clear()
+        fun add(label: String, pic: android.graphics.drawable.Drawable? = null, action: () -> Unit) { menuLabels.add(label); menuActions.add(action); menuPics.add(pic) }
+        for (sc in host.appShortcuts(m.app)) add(sc.label, sc.icon ?: m.app.icon) { closeMenu(); sc.open() }
         add("Replace") {
             closeMenu()
             if (m.quick >= 0) host.pickForQuick(m.quick, false) else host.pickForSlot(m.ring, m.slot, false)
@@ -4437,6 +4475,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         }
         if (m.app.isWeb) add("Delete web app") { closeMenu(); host.deleteWebApp(m.app) }
         else add("App info") { closeMenu(); host.openAppInfo(m.app) }
+        if (host.removable(m.app)) add("Uninstall") { closeMenu(); host.uninstall(m.app) }
         add("Remove") {
             closeMenu()
             if (m.quick >= 0) host.clearQuick(m.quick) else host.clearSlot(m.ring, m.slot)
@@ -4502,10 +4541,24 @@ class ArcView(context: Context, private val host: Host) : View(context) {
                 fill.color = Retro.withAlpha(Retro.INK, 0.1f * a)
                 c.drawRect(menuRect.left + 6f * d, top + 2f * d, menuRect.right - 6f * d, top + menuRowH - 2f * d, fill)
             }
-            fill.color = Retro.withAlpha(Retro.INK, 0.1f * a)
+            // A clearer line where the app's own shortcuts end and Pane's rows begin.
+            val turn = k > 0 && menuPics[k] == null && menuPics[k - 1] != null
+            fill.color = Retro.withAlpha(Retro.INK, (if (turn) 0.3f else 0.1f) * a)
             c.drawRect(menuRect.left + 16f * d, top, menuRect.right - 16f * d, top + 1f * d, fill)
             datePaint.color = Retro.withAlpha(if (menuLabels[k] == "Remove") Retro.RETRO_RING[3] else Retro.INK, a)
-            c.drawText(menuLabels[k], menuRect.left + 18f * d, top + menuRowH / 2f + 6f * d, datePaint)
+            val pic = menuPics[k]
+            var tx = menuRect.left + 18f * d
+            if (pic != null) {
+                val half = 12f * d
+                val px = tx + half
+                val py = top + menuRowH / 2f
+                pic.setBounds((px - half).toInt(), (py - half).toInt(), (px + half).toInt(), (py + half).toInt())
+                pic.alpha = (255 * a).toInt()
+                pic.draw(c)
+                pic.alpha = 255
+                tx += 34f * d
+            }
+            c.drawText(ell(menuLabels[k], datePaint, menuRect.right - 16f * d - tx), tx, top + menuRowH / 2f + 6f * d, datePaint)
         }
         c.restore()
     }

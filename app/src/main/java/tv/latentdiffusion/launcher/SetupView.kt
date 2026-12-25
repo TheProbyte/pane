@@ -71,11 +71,18 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         fun newPhotoSet()
         fun renamePhotoSet(id: String, name: String)
         fun deletePhotoSet(id: String)
+        fun profiles(): List<Profiles.Profile>
+        fun switchProfile(id: String)
+        fun newProfile()
+        fun renameProfile(id: String, name: String)
+        fun timeProfile(id: String, from: Int)
+        fun deleteProfile(id: String)
         /** Shows this morning's develop now (Settings closes first). */
         fun previewDevelop()
         fun fillRings(report: (String) -> Unit)
         fun requestWeather(report: (String) -> Unit)
         fun pickWeatherApp()
+        fun dotsChanged()
         fun requestMusic(report: (String) -> Unit)
         fun requestLock(report: (String) -> Unit)
         fun appFontChanged()
@@ -675,17 +682,45 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         return addRow(box, "Photos that take turns", "album rotate shuffle slideshow wallpapers rotation photos twenty")
     }
 
+    /** Sets of photos to come back to. */
+    private fun setsRow(): View = namedRow("Sets", "Keep groups of photos to come back to. Tap one to switch to it.", "Name this set", "+ New set",
+        "sets groups collections albums save wallpapers photos switch",
+        list = { actions.photoSets().map { it.id to it.name } }, cur = { store.albumSet }, pick = { actions.switchPhotoSet(it) },
+        add = { actions.newPhotoSet() }, rename = { id, n -> actions.renamePhotoSet(id, n) }, delete = { actions.deletePhotoSet(it) })
+
+    /** Whole homes to switch between, and when the one in use comes in by itself. */
+    private fun profilesRow() {
+        namedRow("Profiles", "Whole homes to switch between, each with its own apps, widgets, look and photos. A new one starts as a copy of this one.",
+            "Name this profile", "+ New profile", "profiles modes homes work evening switch layouts save",
+            list = { actions.profiles().map { it.id to it.name } }, cur = { store.profile }, pick = { actions.switchProfile(it) },
+            add = { actions.newProfile() }, rename = { id, n -> actions.renameProfile(id, n) }, delete = { actions.deleteProfile(it) })
+        pillRow("This profile comes in", Profiles.TIME_NAMES, "profile schedule time automatic morning evening night",
+            sub = {
+                val timed = actions.profiles().count { it.from >= 0 }
+                when {
+                    actions.profiles().size < 2 -> "Make a second profile above first"
+                    timed == 0 -> "Or switch any time from the hold menu"
+                    timed == 1 -> "Give another profile a time too, so home knows when to leave it"
+                    else -> "It stays until another profile's time comes, or you switch"
+                }
+            },
+            get = { Profiles.TIMES.indexOf(actions.profiles().firstOrNull { it.id == store.profile }?.from ?: -1).coerceAtLeast(0) },
+            set = { actions.timeProfile(store.profile, Profiles.TIMES[it]) })
+    }
+
     /**
-     * Sets of photos to come back to: one pill each (the one in use lit), then New set. Under them the set in
-     * use's name, to change by typing, and Delete (not for the first; the pill's Undo brings it back).
+     * Named things to switch between: one pill each (the one in use lit), then a new one. Under them the name of
+     * the one in use, to change by typing, and Delete (not for the first; the pill's Undo brings it back).
      */
-    private fun setsRow(): View {
+    private fun namedRow(title: String, words: String, nameHint: String, addLabel: String, keywords: String,
+                         list: () -> List<Pair<String, String>>, cur: () -> String, pick: (String) -> Unit, add: () -> Unit,
+                         rename: (String, String) -> Unit, delete: (String) -> Unit): View {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(12), 0, dp(6))
         }
-        box.addView(titleView("Sets"))
-        box.addView(subView().apply { text = "Keep groups of photos to come back to. Tap one to switch to it." })
+        box.addView(titleView(title))
+        box.addView(subView().apply { text = words })
         val hs = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = OVER_SCROLL_NEVER
@@ -703,7 +738,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             setTextColor(Retro.INK)
             setHintTextColor(Retro.FAINT)
-            hint = "Name this set"
+            hint = nameHint
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             imeOptions = EditorInfo.IME_ACTION_DONE
@@ -711,20 +746,21 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             setPadding(0, dp(8), 0, dp(8))
         }
         nameLine.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val delete = TextView(context).apply {
+        val del = TextView(context).apply {
             text = "Delete"
             typeface = Fonts.bodyMedium
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(Retro.RING[1])
             setPadding(dp(14), dp(10), 0, dp(10))
         }
-        nameLine.addView(delete)
+        nameLine.addView(del)
         box.addView(nameLine, lp().apply { topMargin = dp(8) })
         box.addView(View(context).apply { setBackgroundColor(Retro.withAlpha(Retro.INK, 0.14f)) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
 
         val chips = HashMap<String, TextView>()
         var filling = false
+        var shown = ""
         fun chip(t: TextView, label: String) {
             t.text = label
             t.gravity = Gravity.CENTER
@@ -732,29 +768,33 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             t.setPadding(dp(18), 0, dp(18), 0)
         }
-        lateinit var fill: () -> Unit
-        fill = {
-            filling = true
-            row.removeAllViews()
-            chips.clear()
-            val cur = store.albumSet
-            for (set in actions.photoSets()) {
-                val t = TextView(context)
-                chip(t, set.name.ifBlank { "Untitled" })
-                if (set.id == cur) Lens.main(t) else Lens.plain(t)
-                t.setOnClickListener { tick(); actions.switchPhotoSet(set.id) }
-                chips[set.id] = t
-                row.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).apply { rightMargin = dp(8) })
+        val fill = {
+            val all = list()
+            val now = cur()
+            // Only built again when something in it changed, so the row stays where you scrolled it.
+            val key = now + "|" + all.joinToString("|") { it.first + ":" + it.second }
+            if (key != shown) {
+                shown = key
+                filling = true
+                row.removeAllViews()
+                chips.clear()
+                for ((id, label) in all) {
+                    val t = TextView(context)
+                    chip(t, label.ifBlank { "Untitled" })
+                    if (id == now) Lens.main(t) else Lens.plain(t)
+                    t.setOnClickListener { tick(); name.clearFocus(); pick(id) }
+                    chips[id] = t
+                    row.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).apply { rightMargin = dp(8) })
+                }
+                val plus = TextView(context)
+                chip(plus, addLabel)
+                Lens.plain(plus)
+                plus.setOnClickListener { tick(); name.clearFocus(); add() }
+                row.addView(plus, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)))
+                if (!name.hasFocus()) name.setText(all.firstOrNull { it.first == now }?.second ?: "")
+                del.visibility = if (now.isEmpty()) GONE else VISIBLE
+                filling = false
             }
-            val add = TextView(context)
-            chip(add, "+ New set")
-            Lens.plain(add)
-            add.setOnClickListener { tick(); actions.newPhotoSet() }
-            row.addView(add, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)))
-            val now = actions.photoSets().firstOrNull { it.id == cur }
-            if (!name.hasFocus()) name.setText(now?.name ?: "")
-            delete.visibility = if (cur.isEmpty()) GONE else VISIBLE
-            filling = false
         }
         name.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -762,14 +802,16 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             override fun afterTextChanged(e: android.text.Editable?) {
                 if (filling) return
                 val n = e?.toString()?.trim() ?: ""
-                actions.renamePhotoSet(store.albumSet, n)
-                chips[store.albumSet]?.text = n.ifBlank { "Untitled" }
+                val id = cur()
+                rename(id, n)
+                chips[id]?.text = n.ifBlank { "Untitled" }
+                shown = id + "|" + list().joinToString("|") { it.first + ":" + it.second }
             }
         })
-        delete.setOnClickListener { tick(); name.clearFocus(); actions.deletePhotoSet(store.albumSet) }
+        del.setOnClickListener { tick(); name.clearFocus(); delete(cur()) }
         fill()
         refreshers.add { fill() }
-        return addRow(box, "Sets", "sets profiles groups collections albums save wallpapers photos switch")
+        return addRow(box, title, keywords)
     }
 
     /** Ready-made home layouts: a little picture of each to tap. */
@@ -1112,6 +1154,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         pillRow("Built-in layout", listOf("Tidy", "Classic"), "tidy classic",
             sub = { if (HomeWidgets.load(store) != null) "You've arranged your own, so this is used only if you go back" else null },
             get = { store.homeLayout.coerceIn(0, 1) }, set = { store.homeLayout = it })
+        group("PROFILES")
+        profilesRow()
         group("READY-MADE LAYOUTS")
         layoutRow()
         group("ON THE HOME SCREEN")
@@ -1222,6 +1266,13 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         pillRow("Icon shape", listOf("Inside discs", "Fill the circle"), "round size", get = { store.iconFit.coerceIn(0, 1) }, set = { store.iconFit = it })
         pillRow("Icon color", listOf("Cream", "Ring color"), "tint", get = { if (store.iconTint) 1 else 0 }, set = { store.iconTint = it == 1 })
         group("APPS")
+        switchRow("Notification dots", {
+            if (store.notifDots && !actions.musicReady()) "Needs notification access (the same as Now playing)"
+            else "A small dot on apps and rings with something waiting. Pane only sees which app, never what it says"
+        }, "badges unread notifications dots", get = { store.notifDots && actions.musicReady() }) { v ->
+            store.notifDots = v
+            if (v && !actions.musicReady()) actions.requestMusic(report()) else actions.dotsChanged()
+        }
         linkRow({ "Hidden apps (${store.hidden.size})" }, { "Hold an app in the list to change its icon" }, "hide unhide") {
             saveNames(); hide(); actions.openHidden()
         }
@@ -1839,10 +1890,10 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         /** The dock's height, dp. */
         private const val DOCK = 64
         private val tileInfo = arrayOf(
-            Triple("Home screen", "Widgets, layout, the verse, night mode", 0),
+            Triple("Home screen", "Widgets, profiles, layouts, night mode", 0),
             Triple("Wallpaper & look", "Your photo, its look, rain on the glass, fonts", 1),
             Triple("Rings & dot", "Names, colors, slots and the quick apps", 2),
-            Triple("Apps & icons", "Icon style, hidden apps and web apps", 3),
+            Triple("Apps & icons", "Icon style, dots, hidden and web apps", 3),
             Triple("Info", "Weather, battery, glucose and music", 4),
             Triple("Gestures & feel", "Swipes, taps, vibration and speed", 5),
             Triple("Updates & backup", "Get the newest Pane, save or restore your layout", 6),

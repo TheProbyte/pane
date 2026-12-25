@@ -29,6 +29,8 @@ class HomeMenu(private val view: View, private val env: Env) {
         /** A quick switch changed: "night", "weather", "lock". */
         fun toggled(key: String)
         fun safeTop(): Float
+        /** What else there is to switch right now: "next" (photo), "sets", "profiles". */
+        fun extras(): Set<String>
     }
 
     private val d = view.resources.displayMetrics.density
@@ -37,8 +39,24 @@ class HomeMenu(private val view: View, private val env: Env) {
     /** How far open it is (0–1), for things that should step back while it's up. */
     val amount get() = openP.value.coerceIn(0f, 1f)
 
-    private val labels = arrayOf("Look", "Widgets", "Change photo", "Move the dot", "Settings")
-    private val keys = arrayOf("look", "widgets", "photo", "dot", "settings")
+    /** The rows this time: the photo, set and profile ones only when there's another to go to. */
+    private val labels = ArrayList<String>()
+    private val keys = ArrayList<String>()
+
+    private fun buildRows() {
+        labels.clear()
+        keys.clear()
+        fun row(label: String, key: String) { labels.add(label); keys.add(key) }
+        val more = env.extras()
+        if ("next" in more) row("Next photo", "next")
+        if ("sets" in more) row("Switch set", "sets")
+        if ("profiles" in more) row("Switch profile", "profiles")
+        row("Look", "look")
+        row("Widgets", "widgets")
+        row("Change photo", "photo")
+        row("Move the dot", "dot")
+        row("Settings", "settings")
+    }
     /** The night mode the switch turns back on (1 after sunset, 2 always). */
     private var lastNight = 2
     private val toggleNames = arrayOf("Night", "Rain on glass", "Lock")
@@ -72,7 +90,7 @@ class HomeMenu(private val view: View, private val env: Env) {
 
     private val w get() = 244f * d
     private val headH get() = 34f * d
-    private val rowH get() = 48f * d
+    private val rowH get() = (if (labels.size > 6) 45f else 48f) * d
     private val togglesH get() = 86f * d
 
     fun open(x: Float, y: Float) {
@@ -85,6 +103,7 @@ class HomeMenu(private val view: View, private val env: Env) {
         downAt = NONE
         swallowing = false
         openedAt = SystemClock.uptimeMillis()
+        buildRows()
         openP.snap(0f)
         openP.to(1f)
         hlA.snap(0f)
@@ -303,7 +322,7 @@ class HomeMenu(private val view: View, private val env: Env) {
                 c.drawRect(rect.left + 18f * d, top, rect.right - 18f * d, top + 1f * d, fill)
             }
             val cy = top + rowH / 2f
-            icon(c, i, rect.left + 32f * d + dx, cy, Retro.withAlpha(if (hover == i) Retro.RING[1] else Retro.INK, ra * 0.9f))
+            icon(c, keys[i], rect.left + 32f * d + dx, cy, Retro.withAlpha(if (hover == i) Retro.RING[1] else Retro.INK, ra * 0.9f))
             label.color = Retro.withAlpha(Retro.INK, ra)
             c.drawText(labels[i], rect.left + 56f * d + dx, cy + 5.5f * d, label)
         }
@@ -342,13 +361,32 @@ class HomeMenu(private val view: View, private val env: Env) {
         return moving
     }
 
-    private fun icon(c: Canvas, i: Int, cx: Float, cy: Float, col: Int) {
+    private fun icon(c: Canvas, key: String, cx: Float, cy: Float, col: Int) {
         stroke.color = col
         stroke.strokeWidth = 1.6f * d
         fill.color = col
         val u = d
-        when (i) {
-            0 -> { // look: a sun-ish dial
+        when (key) {
+            "next" -> { // the next photo: a frame with an arrow through it
+                r2.set(cx - 8f * u, cy - 6.5f * u, cx + 4f * u, cy + 6.5f * u)
+                c.drawRoundRect(r2, 2f * u, 2f * u, stroke)
+                c.drawLine(cx - 2f * u, cy, cx + 8f * u, cy, stroke)
+                c.drawLine(cx + 8f * u, cy, cx + 4.8f * u, cy - 3.2f * u, stroke)
+                c.drawLine(cx + 8f * u, cy, cx + 4.8f * u, cy + 3.2f * u, stroke)
+            }
+            "sets" -> { // sets: photos in a pile
+                r2.set(cx - 8f * u, cy - 3f * u, cx + 4f * u, cy + 7f * u)
+                c.drawRoundRect(r2, 2f * u, 2f * u, stroke)
+                c.drawLine(cx - 5f * u, cy - 6f * u, cx + 7f * u, cy - 6f * u, stroke)
+                c.drawLine(cx + 7.4f * u, cy - 5.6f * u, cx + 7.4f * u, cy + 4f * u, stroke)
+            }
+            "profiles" -> { // profiles: two homes, one behind the other
+                r2.set(cx - 7f * u, cy - 7f * u, cx + 2f * u, cy + 7f * u)
+                c.drawRoundRect(r2, 2.4f * u, 2.4f * u, stroke)
+                r2.set(cx + 5f * u, cy - 5f * u, cx + 7.4f * u, cy + 5f * u)
+                c.drawRoundRect(r2, 1.2f * u, 1.2f * u, fill)
+            }
+            "look" -> { // look: a sun-ish dial
                 c.drawCircle(cx, cy, 7f * u, stroke)
                 path.reset()
                 r2.set(cx - 7f * u, cy - 7f * u, cx + 7f * u, cy + 7f * u)
@@ -356,7 +394,7 @@ class HomeMenu(private val view: View, private val env: Env) {
                 path.close()
                 c.drawPath(path, fill)
             }
-            1 -> { // widgets: four tiles
+            "widgets" -> { // widgets: four tiles
                 val s = 5.6f * u
                 val g = 1.6f * u
                 for (k in 0..3) {
@@ -366,7 +404,7 @@ class HomeMenu(private val view: View, private val env: Env) {
                     c.drawRoundRect(r2, 1.6f * u, 1.6f * u, stroke)
                 }
             }
-            2 -> { // photo: a frame with a hill and a sun
+            "photo" -> { // photo: a frame with a hill and a sun
                 r2.set(cx - 8f * u, cy - 6.5f * u, cx + 8f * u, cy + 6.5f * u)
                 c.drawRoundRect(r2, 2f * u, 2f * u, stroke)
                 path.reset()
@@ -375,7 +413,7 @@ class HomeMenu(private val view: View, private val env: Env) {
                 c.drawPath(path, stroke)
                 c.drawCircle(cx + 3.5f * u, cy - 3f * u, 1.4f * u, fill)
             }
-            3 -> { // the dot, with a ring around it
+            "dot" -> { // the dot, with a ring around it
                 c.drawCircle(cx, cy, 3.4f * u, fill)
                 c.drawCircle(cx, cy, 7.5f * u, stroke)
             }

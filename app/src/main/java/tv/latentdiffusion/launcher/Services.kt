@@ -39,8 +39,33 @@ class LockService : AccessibilityService() {
     }
 }
 
-/** Exists only so the launcher may read what's playing (Settings → Notification access). */
-class MediaListener : NotificationListenerService()
+/** Lets the launcher read what's playing, and which apps have something waiting ([Dots]) (Settings → Notification access). */
+class MediaListener : NotificationListenerService() {
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    // Notifications come in bursts: looked at once, a moment after the last.
+    private val look = Runnable {
+        val now = HashSet<String>()
+        try {
+            val ranks = currentRanking
+            for (n in activeNotifications.orEmpty()) if (Dots.counts(n, ranks)) now.add(Dots.keyOf(n))
+        } catch (e: Exception) { }
+        Dots.set(now)
+    }
+
+    private fun soon() {
+        main.removeCallbacks(look)
+        main.postDelayed(look, 180L)
+    }
+
+    override fun onListenerConnected() = soon()
+    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification?) = soon()
+    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification?) = soon()
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = soon()
+    override fun onListenerDisconnected() {
+        main.removeCallbacks(look)
+        Dots.set(emptySet())
+    }
+}
 
 object SystemUi {
     /** Pulls down the notification shade. Tries the status bar directly, then the accessibility service. */
