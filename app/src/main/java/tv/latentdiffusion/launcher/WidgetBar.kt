@@ -201,8 +201,7 @@ class WidgetBar(
         if (!isOpen) return
         isOpen = false
         flipping = false
-        heightAnim?.cancel()
-        heightAnim = null
+        restHeight()
         ask?.hide()
         Motion.glide(this, Motion.leave(), y = (if (atTop) -100f else 100f) * d, alpha = 0f) { if (!isOpen) visibility = GONE }
     }
@@ -310,6 +309,14 @@ class WidgetBar(
     private fun kindOf(uid: Int): Int = listener.pieces()?.firstOrNull { it.uid == uid }?.type ?: -1
     private fun selKind(): Int = selPiece()?.type ?: -1
 
+    /** A glide to a new height stops where it is, and the bar fits what's in it again. */
+    private fun restHeight() {
+        val run = heightAnim ?: return
+        run.cancel()
+        heightAnim = null
+        layoutParams?.let { it.height = ViewGroup.LayoutParams.WRAP_CONTENT; layoutParams = it }
+    }
+
     /**
      * Rebuilds what's showing. When it's on screen the bar glides to its new height and the new
      * contents ease in ([dir]: slide in from the right (1) or left (-1), or rise (0)).
@@ -338,8 +345,7 @@ class WidgetBar(
         measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val to = measuredHeight
         targetH = to
-        heightAnim?.cancel()
-        heightAnim = null
+        restHeight()
         val lp = layoutParams
         if (lp != null && from > 0 && abs(to - from) > 1) {
             lp.height = from

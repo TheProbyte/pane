@@ -245,7 +245,11 @@ object DebugHooks {
                 a.scratch.open()
                 a.scratch.postDelayed({ a.scratch.debugDraw(doodle(), false); a.scratch.debugPin() }, 900L)
             }
-            "widgets" -> a.openWidgetEditor()
+            "widgets", "grain_widgets" -> a.openWidgetEditor()
+            // The editor's parts on their own: your own layout drawn, then the bar alone, then the marks round the pieces.
+            "pieces" -> { a.openWidgetEditor(); a.debugCloseWidgets() }
+            "bar_only" -> a.widgetBar.show()
+            "edit_only" -> arc.editingWidgets = true
             "ask" -> a.ask.pick("Photo sets", "", listOf("Everyday", "Snow", "Found photos"), listOf("12 photos", "5 photos", "1 photo"), 1) {}
             "plan" -> a.plans.debugCard(java.time.LocalDate.now().plusDays(2))
             "tour" -> a.tour.show()

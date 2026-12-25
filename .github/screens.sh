@@ -74,7 +74,7 @@ done
 crashes
 # The widget editor last, and only a warning if it doesn't make it: it can be too much for the emulator's drawn graphics.
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$A" shell settings put global "$k" 1; done
-for s in widgets pin; do
+for s in pieces bar_only edit_only grain_widgets widgets pin; do
   (shot "$s" 7) || { echo "::warning::No picture of $s."; break; }
 done
 exit 0
