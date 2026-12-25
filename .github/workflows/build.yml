@@ -85,6 +85,7 @@ jobs:
               if not c.strip(): continue
               subj, _, body = c.partition("\x1f")
               items = [l.strip() for l in body.splitlines() if l.strip().startswith("- ")]
+              if not items and subj.strip().startswith("Screens:"): continue  # only about the test pictures
               print("\n".join(items) if items else "- " + subj.strip())
           ' | head -40
             echo
