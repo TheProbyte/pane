@@ -1676,9 +1676,12 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         }
     }
 
-    val isShowing get() = visibility == VISIBLE
+    /** On its way out: closed already, only fading. */
+    private var leaving = false
+    val isShowing get() = visibility == VISIBLE && !leaving
 
     fun show(first: Boolean) {
+        leaving = false
         welcome.visibility = if (first) VISIBLE else GONE
         hub.visibility = if (first) GONE else VISIBLE
         dock.visibility = if (first) GONE else VISIBLE
@@ -1723,7 +1726,9 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         hideKeyboard()
         watchBack(false)
         swiping = false
+        leaving = true
         Motion.glide(this, Motion.leave(), y = -16f * d, alpha = 0f) {
+            leaving = false
             visibility = GONE
             current?.scroll?.visibility = GONE
             current = null

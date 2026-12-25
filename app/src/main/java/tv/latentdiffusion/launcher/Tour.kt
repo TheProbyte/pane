@@ -265,7 +265,7 @@ class Tour(
                 dot.color = Retro.withAlpha(Retro.RING[1], k.coerceIn(0f, 1f))
                 c.drawCircle(cx, cy, r * k, dot)
                 line.strokeWidth = 3f * d
-                line.color = Retro.withAlpha(Lens.on(Retro.RING[1]), k.coerceIn(0f, 1f))
+                line.color = Retro.withAlpha(Retro.BG, k.coerceIn(0f, 1f))
                 val u = r * 0.36f * k
                 mark.reset()
                 mark.moveTo(cx - u, cy + u * 0.08f)

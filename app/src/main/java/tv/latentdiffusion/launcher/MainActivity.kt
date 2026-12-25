@@ -1879,6 +1879,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     override fun openSettings() {
         if (!setup.isShowing) setup.show(first = false)
+        undoPill.post { undoPill.reposition() }
     }
 
     override fun expandShade() {

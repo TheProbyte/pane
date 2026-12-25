@@ -634,6 +634,7 @@ class HomePieces(private val view: View, private val env: Env) {
     private var shadowS = 0f
 
     private fun setShadows(s: Float) {
+        if (HomeBackdrop.soft) return // blurred halos stop the emulator the screenshots run on
         shadowS = s
         val col = Retro.withAlpha(Retro.BG, min(0.8f, s * 1.5f))
         text.setShadowLayer(7f * d, 0f, 1f * d, col)

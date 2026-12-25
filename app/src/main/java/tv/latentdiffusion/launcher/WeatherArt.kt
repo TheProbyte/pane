@@ -65,6 +65,8 @@ object WeatherArt {
         if (cloudy && sky != Sky.FOG) {
             val oy = if (sky == Sky.PARTLY) 3f * u else if (sky == Sky.CLOUD) 0f else -3f * u
             path.reset()
+            // Cutting the crescent leaves the path set to punch holes where shapes overlap; a cloud is all one.
+            path.fillType = Path.FillType.WINDING
             path.addCircle(cx - 4f * u, cy + oy + 1f * u, 4.2f * u, Path.Direction.CW)
             path.addCircle(cx + 1.5f * u, cy + oy - 1.5f * u, 5.6f * u, Path.Direction.CW)
             path.addCircle(cx + 6.5f * u, cy + oy + 1.5f * u, 3.6f * u, Path.Direction.CW)
