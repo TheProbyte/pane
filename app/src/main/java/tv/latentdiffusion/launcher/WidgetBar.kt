@@ -207,8 +207,7 @@ class WidgetBar(
         isOpen = false
         flipping = false
         heightAnim?.cancel()
-        numberDialog?.dismiss()
-        numberDialog = null
+        ask?.hide()
         animate().translationY((if (atTop) -100f else 100f) * d).alpha(0f).setDuration(Motion.ms(220L)).setInterpolator(DecelerateInterpolator())
             .withEndAction { if (!isOpen) visibility = GONE }.start()
     }
@@ -966,31 +965,17 @@ class WidgetBar(
 
     /** A small box to type an exact number in. */
     private fun askNumber(title: String, current: Int, min: Int, maxV: Int, unit: String, onSet: (Int) -> Unit) {
-        val field = EditText(context).apply {
-            setText(current.toString())
-            setSelection(text.length)
-            inputType = InputType.TYPE_CLASS_NUMBER
-            hint = "$min–$maxV $unit"
-        }
-        val box = FrameLayout(context).apply {
-            setPadding(dp(22f), dp(8f), dp(22f), 0)
-            addView(field)
-        }
-        val dlg = android.app.AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(title)
-            .setView(box)
-            .setPositiveButton("Set") { _, _ -> field.text.toString().toIntOrNull()?.let { onSet(it.coerceIn(min, maxV)) } }
-            .setNegativeButton("Cancel", null)
-            .create()
-        dlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        dlg.setOnDismissListener { if (numberDialog === dlg) numberDialog = null }
-        numberDialog = dlg
-        dlg.show()
-        field.requestFocus()
+        val card = ask ?: return
+        val field = card.field("$min–$maxV $unit", current.toString(), InputType.TYPE_CLASS_NUMBER)
+        card.show(title, buttons = listOf(Ask.Button("Cancel"), Ask.Button("Set", main = true) {
+            field.text.toString().toIntOrNull()?.let { onSet(it.coerceIn(min, maxV)) }
+            true
+        })) { card.add(it, field) }
+        card.type(field)
     }
 
-    /** The number box, if it's open (closed along with the bar). */
-    private var numberDialog: android.app.Dialog? = null
+    /** Bloom's card, for typing an exact number in (closed along with the bar). */
+    var ask: Ask? = null
 
     // ---------------------------------------------------------------- where it sits
 

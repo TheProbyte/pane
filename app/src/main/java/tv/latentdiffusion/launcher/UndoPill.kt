@@ -75,7 +75,7 @@ class UndoPill(
         // A pill-shaped shadow, soft, whichever glass it has (glass alone would cast none).
         outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(v: android.view.View, o: android.graphics.Outline) {
-                o.setRoundRect(0, 0, v.width, v.height, v.height / 2f)
+                o.setRoundRect(0, 0, v.width, v.height, minOf(v.height / 2f, 40f * d))
                 o.alpha = 0.5f
             }
         }
@@ -92,13 +92,28 @@ class UndoPill(
     /** Something covering the bottom of the screen (the widget bar): sit above it. */
     var above: () -> Int = { 0 }
 
+    /** Just a word, with nothing to press (it wraps if it's long; tap or flick it away). */
+    fun say(message: String, forMs: Long = 2600L + message.length * 28L) {
+        onUndo = null
+        isSingleLine = false
+        maxLines = 4
+        maxWidth = resources.displayMetrics.widthPixels - (32 * d).toInt()
+        text = message
+        come(forMs)
+    }
+
     fun show(message: String, color: Int, action: String = "Undo", forMs: Long = HIDE_MS, undo: () -> Unit) {
         onUndo = undo
+        isSingleLine = true
         val s = SpannableStringBuilder(message).append("    ")
         val start = s.length
         s.append(action)
         s.setSpan(ForegroundColorSpan(color), start, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         text = s
+        come(forMs)
+    }
+
+    private fun come(forMs: Long) {
         applyLook()
         reposition()
         removeCallbacks(hideLater)
@@ -191,6 +206,7 @@ class UndoPill(
                 val vy = vt?.yVelocity ?: 0f
                 vt?.recycle(); vt = null
                 if (!dragging) {
+                    if (onUndo == null) { dismiss(); return true }
                     if (e.actionMasked == MotionEvent.ACTION_UP) performClick()
                     if (visibility == VISIBLE && onUndo != null) { slide(1f); hideIn(2500L) }
                     return true

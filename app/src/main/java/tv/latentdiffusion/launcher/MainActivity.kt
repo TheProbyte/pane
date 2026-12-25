@@ -61,6 +61,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private var backdropGen = 0
     private val lookFile by lazy { File(filesDir, HomeBackdrop.LOOK_FILE) }
     internal lateinit var undoPill: UndoPill
+    /** Bloom's own card for asking and telling (never the phone's dialogs). */
+    internal lateinit var ask: Ask
     private lateinit var iconMenu: IconMenu
     private lateinit var tour: Tour
     internal lateinit var calendar: CalendarPage
@@ -202,6 +204,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         repo.reload()
         repo.prewarm(store.placedKeys())
         applyRingColors()
+        if (store.lookBase == null) store.lookBase = store.lookNow
         loadBackdrop()
         // Know right away whether the wallpaper already matches, so a fresh start never paints its
         // own copy of the photo first and then swaps to the wallpaper.
@@ -222,6 +225,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         arc = ArcView(this, this)
         sheet = PickerSheet(this, repo, store)
         sheet.onAddWebApp = { url -> addWebApp(url) }
+        sheet.say = { toast(it) }
         sheet.glassSource = {
             val p = backdrop
             val b = backdropBlur
@@ -333,7 +337,10 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             if (changed.isNotEmpty()) status(if (changed.size == 1) "Placed 1 photo." else "Placed ${changed.size} photos.")
         }
         root.addView(placer, FrameLayout.LayoutParams(match, match))
-        sweepPhotoSets()
+        ask = Ask(this, { store.haptics != 0 }) { sheet.glassSource?.invoke() }
+        root.addView(ask, FrameLayout.LayoutParams(match, match))
+        widgetBar.ask = ask
+        mendPhotoSets()
         sheet.onAppMenu = { app, fromList -> openIconMenu(app, fromList) }
         root.addView(night, FrameLayout.LayoutParams(match, match))
         setContentView(root)
@@ -350,7 +357,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             addAction(Intent.ACTION_USER_PRESENT)
         }, Context.RECEIVER_NOT_EXPORTED)
         // A Settings page slides aside with the back gesture; anything open over Settings still closes first.
-        setup.covered = { widgetBar.isOpen || iconMenu.isOpen || lookEditor.isOpen || sheet.isOpen || placer.isOpen }
+        setup.covered = { widgetBar.isOpen || iconMenu.isOpen || lookEditor.isOpen || sheet.isOpen || placer.isOpen || ask.isOpen }
         setup.otherBack = { handleBack() }
         DebugHooks.handle(this, intent)
     }
@@ -360,6 +367,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     private fun handleBack() {
         when {
+            ask.isOpen -> ask.hide()
             widgetBar.isOpen -> if (!widgetBar.back()) closeWidgetEditor()
             iconMenu.isOpen -> iconMenu.hide()
             tour.isOpen -> tour.hide()
@@ -480,11 +488,16 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     /** "What's new in build N": the changes, one per line. */
     override fun showNotes(build: Long, notes: List<String>) {
-        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("What's new in build $build")
-            .setMessage(if (notes.isEmpty()) "No notes for this build." else notes.joinToString("\n\n") { "• $it" })
-            .setPositiveButton("Nice", null)
-            .show()
+        ask.show("What's new in build $build", if (notes.isEmpty()) "No notes for this build." else "",
+            listOf(Ask.Button("Nice", main = true))) { box -> for (n in notes) ask.add(box, bullet(n), 10) }
+    }
+
+    /** One change in what's new: a small mustard dot and its words. */
+    private fun bullet(words: String): android.view.View {
+        val t = android.text.SpannableString(words)
+        val dd = resources.displayMetrics.density
+        t.setSpan(android.text.style.BulletSpan((10 * dd).toInt(), Retro.RING[1], (2.5f * dd).toInt()), 0, t.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return ask.words(t)
     }
 
     override fun whatsNew(report: (String) -> Unit) {
@@ -652,9 +665,12 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         false
     }
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    /** A few words on the pill (or, away from home, the phone's own note). */
+    private fun toast(msg: String) {
+        if (isResumedNow && ::undoPill.isInitialized) undoPill.say(msg) else Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
 
-    /** A note for you: in Settings when it's open, otherwise a toast. */
+    /** A note for you: in Settings when it's open, otherwise the pill. */
     private fun status(msg: String) { if (setup.isShowing) setup.setStatus(msg) else toast(msg) }
 
     /** Going home briefly shows the system wallpaper; make it the launcher's own color (home screen only). */
@@ -762,12 +778,12 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         val sig = HomeBackdrop.processSig(store, backdropFile)
         val graded = tone != 0 || blur != 0
         val cached = graded && lookFile.exists() && store.lookSig == sig
-        val first = if (backdropFile.exists()) {
-            try { BitmapFactory.decodeFile((if (cached) lookFile else backdropFile).absolutePath) } catch (e: Exception) { null }
-        } else {
-            null
-        }
-        if (first == null) {
+        val from = if (cached) lookFile else backdropFile
+        fun read(): Bitmap? = try { BitmapFactory.decodeFile(from.absolutePath) } catch (e: Throwable) { null }
+        // Starting up, home waits for its photo; after that the next one is read in the background, and the one
+        // showing stays until it's ready (so tapping through photos never holds a frame up).
+        val now = if (backdrop == null && backdropFile.exists()) read() else null
+        if (backdrop == null && now == null || !backdropFile.exists()) {
             backdrop = null
             backdropSig = ""
             HomeBackdrop.photo = null
@@ -778,14 +794,14 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             return
         }
         val needGrade = graded && !cached
-        // While a new grade is worked out, keep showing the current photo rather than flashing the plain one.
-        if (!needGrade || backdrop == null) {
-            backdrop = first
+        if (now != null) {
+            backdrop = now
             backdropSig = if (needGrade) "" else sig
-            HomeBackdrop.photo = first
+            HomeBackdrop.photo = now
             backdropBlur = null
         }
         Thread {
+            val first = now ?: read() ?: return@Thread
             val photo = if (needGrade) {
                 val p = HomeBackdrop.process(first, tone, blur)
                 synchronized(lookFile) {
@@ -820,8 +836,17 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         }.start()
     }
 
+    /** Dim, blur or color changed: it's this photo's own, or (All photos, or a photo that isn't in a set) everyone's. */
+    private fun keepLook() {
+        val now = store.lookNow
+        val name = store.albumCurrent
+        if (store.backdrop != 2 || !store.lookPerPhoto || name.isEmpty()) { if (store.backdrop == 2) store.lookBase = now; return }
+        if (!now.contentEquals(store.photoLook(name) ?: store.lookBase)) store.setPhotoLook(name, now)
+    }
+
     /** A wallpaper look setting changed (dim, grain, blur, color, vignette, position). */
     override fun lookChanged(regrade: Boolean) {
+        keepLook()
         HomeBackdrop.look = HomeBackdrop.lookFrom(store)
         if (regrade) loadBackdrop()
         arc.backdropGeometryChanged()
@@ -1001,29 +1026,14 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     }
 
     private fun editPieceText(p: HomeWidgets.Piece) {
-        val dd = resources.displayMetrics.density
-        val field = android.widget.EditText(this).apply {
-            setText(p.opt.optString("text", ""))
-            setSelection(text.length)
-            minLines = 1
-            maxLines = 6
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        }
-        val box = FrameLayout(this).apply {
-            setPadding((22 * dd).toInt(), (8 * dd).toInt(), (22 * dd).toInt(), 0)
-            addView(field)
-        }
-        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Your words")
-            .setView(box)
-            .setPositiveButton("Done") { _, _ ->
-                p.opt.put("text", field.text.toString().trim())
-                arc.piecesStyled()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-        field.requestFocus()
+        val field = ask.field("Anything you like", p.opt.optString("text", ""), android.text.InputType.TYPE_CLASS_TEXT or
+            android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, lines = 6)
+        ask.show("Your words", buttons = listOf(Ask.Button("Cancel"), Ask.Button("Done", main = true) {
+            p.opt.put("text", field.text.toString().trim())
+            arc.piecesStyled()
+            true
+        })) { ask.add(it, field) }
+        ask.type(field)
     }
 
     /** Every app's widgets, by app, to pick one for the home screen. */
@@ -1036,30 +1046,26 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             val name = try { info.loadLabel(pm) } catch (e: Exception) { "Widget" }
             Triple(app, name, info)
         }.sortedWith(compareBy({ it.first.lowercase() }, { it.second.lowercase() }))
-        val labels = rows.map { (app, name, _) -> if (name.equals(app, true)) app else "$app · $name" }.toTypedArray()
-        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Add a widget")
-            .setItems(labels) { _, i ->
-                val info = rows[i].third
-                val id = widgetHost.allocateAppWidgetId()
-                val ok = try { widgetMgr.bindAppWidgetIdIfAllowed(id, info.provider) } catch (e: Exception) { false }
-                if (ok) {
-                    configureOrAddWidget(id, info)
-                } else {
-                    pendingWidget = id to info
-                    try {
-                        startActivityForResult(Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
-                            .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                            .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider), REQ_BIND_WIDGET)
-                    } catch (e: Exception) {
-                        pendingWidget = null
-                        widgetHost.deleteAppWidgetId(id)
-                        toast("Couldn't add that widget.")
-                    }
+        ask.pick("Add a widget", "", rows.map { if (it.second.equals(it.first, true)) it.first else it.second },
+            rows.map { if (it.second.equals(it.first, true)) null else it.first }) { i ->
+            val info = rows[i].third
+            val id = widgetHost.allocateAppWidgetId()
+            val ok = try { widgetMgr.bindAppWidgetIdIfAllowed(id, info.provider) } catch (e: Exception) { false }
+            if (ok) {
+                configureOrAddWidget(id, info)
+            } else {
+                pendingWidget = id to info
+                try {
+                    startActivityForResult(Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+                        .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                        .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider), REQ_BIND_WIDGET)
+                } catch (e: Exception) {
+                    pendingWidget = null
+                    widgetHost.deleteAppWidgetId(id)
+                    toast("Couldn't add that widget.")
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
     private fun configureOrAddWidget(id: Int, info: android.appwidget.AppWidgetProviderInfo) {
@@ -1306,26 +1312,37 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         val gone = sets[at]
         if (store.albumSet == id) switchPhotoSet(sets[(at - 1).coerceAtLeast(0)].id)
         store.savePhotoSets(store.photoSets().filter { it.id != id })
+        store.setsTrash = store.setsTrash + id
         if (setup.isShowing) setup.refreshAll()
         undoPill.show("Deleted ${gone.name.ifBlank { "the set" }}", Retro.RING[1]) {
             val now = store.photoSets().toMutableList()
             if (now.none { it.id == id }) now.add(at.coerceAtMost(now.size), gone)
             store.savePhotoSets(now)
+            store.setsTrash = store.setsTrash - id
             switchPhotoSet(id)
             if (setup.isShowing) setup.refreshAll()
         }
     }
 
-    /** Sets deleted (and not brought back) lose their photos when Bloom next starts. */
-    private fun sweepPhotoSets() {
-        val keep = store.photoSets().map { it.id }.toSet()
-        val dir = File(filesDir, "sets")
-        Thread {
-            dir.listFiles()?.forEach { f ->
-                if (f.isDirectory && f.name !in keep) {
-                    f.listFiles()?.forEach { store.setAlbumPlace(it.name, null) }
-                    f.deleteRecursively()
-                }
+    /**
+     * When Bloom starts: sets you deleted (and didn't bring back) lose their photos now. Any other folder of
+     * photos that isn't on the list (an old backup was restored over it) is put back on it, never thrown away.
+     */
+    private fun mendPhotoSets() {
+        val trash = store.setsTrash
+        val sets = store.photoSets()
+        val known = sets.map { it.id }.toSet()
+        val dirs = File(filesDir, "sets").listFiles().orEmpty().filter { it.isDirectory && !it.name.endsWith(".new") }
+        val lost = dirs.filter { it.name !in known && it.name !in trash && !it.list().isNullOrEmpty() }
+        if (lost.isNotEmpty()) store.savePhotoSets(sets + lost.sortedBy { it.name }.mapIndexed { i, f ->
+            Store.PhotoSet(f.name, if (lost.size == 1) "Found photos" else "Found photos ${i + 1}", "")
+        })
+        val gone = dirs.filter { it.name in trash && it.name !in known }
+        store.setsTrash = emptySet()
+        if (gone.isNotEmpty()) Thread {
+            for (f in gone) {
+                f.list().orEmpty().forEach { store.setAlbumPlace(it, null); store.setPhotoLook(it, null) }
+                f.deleteRecursively()
             }
         }.start()
     }
@@ -1344,6 +1361,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     override fun removeAlbumPhoto(name: String) {
         File(albumDir, name).delete()
         store.setAlbumPlace(name, null)
+        store.setPhotoLook(name, null)
         if (store.albumCurrent == name) store.albumCurrent = ""
         if (setup.isShowing) setup.refreshAll()
     }
@@ -1363,13 +1381,14 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
                     val raw = BitmapFactory.decodeFile(src.absolutePath) ?: throw IllegalStateException()
                     val cut = Place.render(raw, sw, sh, place)
                     backdropFile.outputStream().use { cut.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                } else src.copyTo(backdropFile, overwrite = true)
+                } else Photos.toBackdrop(src, backdropFile, sw, sh)
                 true
             } catch (e: Throwable) { false }
             runOnUiThread {
                 if (!ok) return@runOnUiThread
                 store.albumCurrent = name
                 store.albumAt = System.currentTimeMillis()
+                if (store.lookPerPhoto) (store.photoLook(name) ?: store.lookBase)?.let { if (!it.contentEquals(store.lookNow)) store.lookNow = it }
                 store.backdrop = 2
                 loadBackdrop()
                 if (setup.isShowing) setup.refreshAll()
@@ -1407,12 +1426,15 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     /** Opens the picked photos into the album (downsized like the backdrop), then shows one if there's no photo yet. */
     private fun addToAlbum(uris: List<Uri>) {
+        val dir = albumDir // the set in use now, even if you switch while they're still being read
+        val (sw, sh) = HomeBackdrop.screenSize(this)
+        if (uris.size > 3) status("Adding ${uris.size} photos…")
         Thread {
             val added = ArrayList<String>()
             val base = System.currentTimeMillis()
             uris.take(ALBUM_MAX - albumFiles().size).forEachIndexed { k, u ->
                 val name = "${base + k}.jpg"
-                if (savePhoto(u, File(albumDir, name))) added.add(name)
+                if (Photos.save(contentResolver, u, File(dir, name), sw, sh, Photos.ROOM)) added.add(name)
             }
             runOnUiThread {
                 if (added.isEmpty()) { status("Couldn't use those photos."); return@runOnUiThread }
@@ -1421,25 +1443,6 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
                 if (setup.isShowing) setup.refreshAll()
             }
         }.start()
-    }
-
-    /** A picked photo, downsized to the screen and saved as a JPEG. */
-    private fun savePhoto(uri: Uri, to: File): Boolean = try {
-        val dm = resources.displayMetrics
-        val target = max(dm.widthPixels, dm.heightPixels)
-        val src = ImageDecoder.createSource(contentResolver, uri)
-        val bmp = ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
-            val big = max(info.size.width, info.size.height)
-            if (big > target) {
-                val s = target.toFloat() / big
-                decoder.setTargetSize((info.size.width * s).toInt(), (info.size.height * s).toInt())
-            }
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
-        to.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        true
-    } catch (e: Exception) {
-        false
     }
 
     // ---------------------------------------------------------------- develop
@@ -1505,27 +1508,15 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         if (requestCode != REQ_PHOTO) return
         val uri: Uri = data?.data ?: return
         Thread {
-            val ok = try {
-                val dm = resources.displayMetrics
-                val target = max(dm.widthPixels, dm.heightPixels)
-                val src = ImageDecoder.createSource(contentResolver, uri)
-                val bmp = ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
-                    val big = max(info.size.width, info.size.height)
-                    if (big > target) {
-                        val s = target.toFloat() / big
-                        decoder.setTargetSize((info.size.width * s).toInt(), (info.size.height * s).toInt())
-                    }
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                }
-                backdropFile.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                true
-            } catch (e: Exception) {
-                false
-            }
+            val (sw, sh) = HomeBackdrop.screenSize(this)
+            val ok = Photos.save(contentResolver, uri, backdropFile, sw, sh, 1.6f)
             runOnUiThread {
                 if (ok) {
-                    loadBackdrop()
+                    // A photo on its own, not one of the set's: it takes the shared look.
+                    store.albumCurrent = ""
+                    store.lookBase?.let { if (store.lookPerPhoto) store.lookNow = it }
                     store.backdrop = 2
+                    loadBackdrop()
                     status("Backdrop photo set.")
                 } else {
                     status("Couldn't use that photo.")
@@ -1720,7 +1711,6 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     }
 
     override fun setupGlucose(report: (String) -> Unit) {
-        val theme = android.R.style.Theme_DeviceDefault_Dialog_Alert
         if (glucoseImpl.enabled) {
             val retry = glucoseImpl.retryAt
             val paused = retry > System.currentTimeMillis()
@@ -1729,51 +1719,34 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             val note = if (paused) "\n\nDexcom turned the login down. It says \"wrong password\" during a short lockout too, " +
                 "so Pane leaves it alone and tries again by itself at $at (then further apart, until Dexcom lets it in). " +
                 "Try now does it straight away; if the password changed, sign out and connect with the new one." else ""
-            android.app.AlertDialog.Builder(this, theme)
-                .setTitle("Dexcom glucose")
-                .setMessage("Signed in as ${store.dexcomUser}." + (glucoseImpl.lastError?.let { "\n\nLast problem: $it" } ?: "") + note)
-                .setPositiveButton(if (paused) "Try now" else "Refresh now") { _, _ ->
-                    if (paused) glucoseImpl.tryAgain { m -> report(m); toast(m); glucoseImpl.start() }
-                    else glucoseImpl.refresh { m -> report(m); toast(m) }
-                }
-                .setNegativeButton("Sign out") { _, _ ->
+            ask.show("Dexcom glucose", "Signed in as ${store.dexcomUser}." + (glucoseImpl.lastError?.let { "\n\nLast problem: $it" } ?: "") + note, listOf(
+                Ask.Button("Sign out") {
                     glucoseImpl.stop()
                     glucoseImpl.signOut()
                     report("Glucose is off and the login was removed.")
-                }
-                .setNeutralButton("Close", null)
-                .show()
+                    true
+                },
+                Ask.Button(if (paused) "Try now" else "Refresh", main = true) {
+                    if (paused) glucoseImpl.tryAgain { m -> report(m); toast(m); glucoseImpl.start() }
+                    else glucoseImpl.refresh { m -> report(m); toast(m) }
+                    true
+                },
+            ))
             return
         }
-        val dd = resources.displayMetrics.density
-        val box = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding((24 * dd).toInt(), (8 * dd).toInt(), (24 * dd).toInt(), 0)
-        }
-        val user = android.widget.EditText(this).apply {
-            hint = "Her Dexcom username, email or phone"
-            isSingleLine = true
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-        }
-        val pass = android.widget.EditText(this).apply {
-            hint = "Her Dexcom password"
-            isSingleLine = true
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        box.addView(user)
-        box.addView(pass)
-        android.app.AlertDialog.Builder(this, theme)
-            .setTitle("Show glucose on home")
-            .setMessage("Uses Dexcom Share with the account of the person wearing the sensor (Share must be on in the Dexcom app). " +
-                "The password is encrypted on this phone. Unofficial and for glancing only; use the Dexcom app or meter for decisions.")
-            .setView(box)
-            .setPositiveButton("Connect") { _, _ ->
+        val user = ask.field("Her Dexcom username, email or phone", type = android.text.InputType.TYPE_CLASS_TEXT or
+            android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val pass = ask.field("Her Dexcom password", type = android.text.InputType.TYPE_CLASS_TEXT or
+            android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        ask.show("Show glucose on home", "Uses Dexcom Share with the account of the person wearing the sensor (Share must be on in the Dexcom app). " +
+            "The password is encrypted on this phone. Unofficial and for glancing only; use the Dexcom app or meter for decisions.",
+            listOf(Ask.Button("Cancel"), Ask.Button("Connect", main = true) {
                 val u = user.text.toString().trim()
                 val pw = pass.text.toString()
-                if (u.isEmpty() || pw.isEmpty()) { report("Enter both the username and password."); return@setPositiveButton }
+                if (u.isEmpty() || pw.isEmpty()) { toast("Enter both the username and password."); return@Button false }
                 store.dexcomUser = u
                 store.dexcomPass = try { Secret.encrypt(pw) } catch (e: Exception) { null }
-                if (store.dexcomPass == null) { report("Couldn't store the password securely on this phone."); return@setPositiveButton }
+                if (store.dexcomPass == null) { toast("Couldn't store the password securely on this phone."); return@Button false }
                 glucoseImpl.credentialsChanged()
                 report("Connecting to Dexcom…")
                 glucoseImpl.refresh { msg ->
@@ -1781,9 +1754,9 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
                     toast(msg)
                     glucoseImpl.start()
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+                true
+            })) { box -> ask.add(box, user); ask.add(box, pass, 8) }
+        ask.type(user)
     }
 
     override fun openPlayer() {
@@ -1806,7 +1779,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         repo.prewarm(store.placedKeys())
     }
 
-    override fun notice(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    override fun notice(text: String) = toast(text)
 
     override fun openCamera() {
         if (!startSafely(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) toast("No camera app found.")
@@ -1829,31 +1802,15 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private fun addWebApp(rawUrl: String) {
         val url = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl else "https://$rawUrl"
         val host = Uri.parse(url).host ?: url
-        Toast.makeText(this, "Getting $host ready…", Toast.LENGTH_SHORT).show()
+        toast("Getting $host ready…")
         Thread {
             val info = try { WebMeta.fetch(url) } catch (e: Exception) { WebMeta.Info(null, null, null) }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
                 val dd = resources.displayMetrics.density
-                val box = android.widget.LinearLayout(this).apply {
-                    orientation = android.widget.LinearLayout.VERTICAL
-                    setPadding((24 * dd).toInt(), (8 * dd).toInt(), (24 * dd).toInt(), 0)
-                }
-                if (info.icon != null) {
-                    box.addView(android.widget.ImageView(this).apply { setImageBitmap(info.icon) },
-                        android.widget.LinearLayout.LayoutParams((56 * dd).toInt(), (56 * dd).toInt()).apply { bottomMargin = (8 * dd).toInt() })
-                }
-                val nameField = android.widget.EditText(this).apply {
-                    setText(info.name ?: host.removePrefix("www.").substringBefore('.').replaceFirstChar { it.uppercase() })
-                    isSingleLine = true
-                    selectAll()
-                }
-                box.addView(nameField)
-                android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("Add as a web app")
-                    .setMessage("Opens $host full screen in its own window, like an app.")
-                    .setView(box)
-                    .setPositiveButton("Add") { _, _ ->
+                val nameField = ask.field("Its name", info.name ?: host.removePrefix("www.").substringBefore('.').replaceFirstChar { it.uppercase() })
+                ask.show("Add as a web app", "Opens $host full screen in its own window, like an app.",
+                    listOf(Ask.Button("Cancel"), Ask.Button("Add", main = true) {
                         val name = nameField.text.toString().trim().ifEmpty { host }
                         val app = WebApps.add(store, name, url)
                         info.icon?.let { WebApps.saveIcon(this, app.id, it) }
@@ -1862,27 +1819,32 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
                             arc.dataChanged()
                         }
                         toast("Added \u201C$name\u201D. Swipe up to find it, or put it in a slot.")
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+                        true
+                    })) { box ->
+                    if (info.icon != null) box.addView(android.widget.ImageView(this).apply { setImageBitmap(info.icon) },
+                        android.widget.LinearLayout.LayoutParams((56 * dd).toInt(), (56 * dd).toInt()).apply { topMargin = (14 * dd).toInt() })
+                    ask.add(box, nameField)
+                }
             }
         }.start()
     }
 
     override fun deleteWebApp(app: AppEntry) {
         if (!app.isWeb) return
-        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Delete ${app.label}?")
-            .setMessage("Removes this web app from the launcher. Its logins are kept in case you add it again.")
-            .setPositiveButton("Delete") { _, _ ->
-                WebApps.remove(this, store, app.webId)
-                repo.reloadAsync(emptySet()) {
-                    sheet.refresh()
-                    arc.dataChanged()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        // No asking first: it goes, and the pill brings it (and its picture) back.
+        val before = store.webAppsJson
+        val icon = WebApps.loadIcon(this, app.webId)
+        fun reload() = repo.reloadAsync(emptySet()) {
+            sheet.refresh()
+            arc.dataChanged()
+        }
+        WebApps.remove(this, store, app.webId)
+        reload()
+        undoPill.show("Deleted ${app.label}", Retro.RING[1]) {
+            store.webAppsJson = before
+            if (icon != null) WebApps.saveIcon(this, app.webId, icon)
+            reload()
+        }
     }
 
     override fun lastApp(): AppEntry? {
@@ -1964,15 +1926,12 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     /** "Check for updates" found one: one confirm, then it downloads, installs and restarts on its own. */
     override fun confirmUpdate(f: Updater.Found, report: (String) -> Unit) {
-        android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Update Pane?")
-            .setMessage("Build ${f.build} is out (you're on build ${Updater.build(this)}). Pane downloads it, installs it and restarts by itself. " +
-                "Your layout and settings stay as they are." +
-                (if (f.notes.isEmpty()) "" else "\n\nWhat's new:\n" + f.notes.take(8).joinToString("\n") { "• $it" } +
-                    (if (f.notes.size > 8) "\n• …and ${f.notes.size - 8} more" else "")))
-            .setPositiveButton("Update") { _, _ -> Updater.update(this, f, report) }
-            .setNegativeButton("Not now", null)
-            .show()
+        ask.show("Update to build ${f.build}?", "You're on build ${Updater.build(this)}. Pane downloads it, installs it and restarts by itself. " +
+            "Your layout and settings stay as they are.",
+            listOf(Ask.Button("Not now"), Ask.Button("Update", main = true) { Updater.update(this, f, report); true })) { box ->
+            for (n in f.notes.take(10)) ask.add(box, bullet(n), 10)
+            if (f.notes.size > 10) ask.add(box, ask.words("…and ${f.notes.size - 10} more"), 10)
+        }
     }
 
     override fun matchWallpaper(report: (String) -> Unit) {
@@ -2096,8 +2055,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         try {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json")
-                .putExtra(Intent.EXTRA_TITLE, "pane-backup.json"), REQ_EXPORT)
+                .setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, "pane-backup-${java.time.LocalDate.now()}.zip"), REQ_EXPORT)
         } catch (e: Exception) {
             report("Couldn't open the file picker.")
         }
@@ -2116,19 +2075,13 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
 
     private fun writeBackup(uri: Uri) {
         val prefsJson = store.exportJson()
+        setup.setStatus("Saving…")
         Thread {
             val msg = try {
-                val root = org.json.JSONObject()
-                    .put("app", "pane")
-                    .put("format", 1)
-                    .put("savedAt", System.currentTimeMillis())
-                    .put("prefs", prefsJson)
-                if (backdropFile.exists() && backdropFile.length() < 8L * 1024 * 1024) {
-                    root.put("backdrop", android.util.Base64.encodeToString(backdropFile.readBytes(), android.util.Base64.NO_WRAP))
-                }
-                contentResolver.openOutputStream(uri, "wt")?.use { it.write(root.toString().toByteArray()) }
+                val n = contentResolver.openOutputStream(uri, "wt")?.use { Backup.write(this, prefsJson, it) }
                     ?: throw IllegalStateException("no stream")
-                "Saved. Your rings, slots, folders, colors, settings and photo are in that file (not the Dexcom login)."
+                "Saved. Your rings, apps, folders, layout, look and settings are in that file" +
+                    (if (n > 0) ", with all $n photos in your sets" else "") + " (not the Dexcom login)."
             } catch (e: Exception) {
                 "Couldn't save the backup."
             }
@@ -2137,38 +2090,32 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     }
 
     private fun readBackup(uri: Uri) {
+        setup.setStatus("Reading the backup…")
         Thread {
-            val root = try {
-                contentResolver.openInputStream(uri)?.use { org.json.JSONObject(it.readBytes().toString(Charsets.UTF_8)) }
-            } catch (e: Exception) { null }
-            val prefs = root?.optJSONObject("prefs")
-            if (root == null || prefs == null || root.optString("app") !in setOf("pane", "kade-launcher")) {
-                runOnUiThread { setup.setStatus("That file isn't a Pane backup.") }
-                return@Thread
-            }
-            val photo = root.optString("backdrop", "")
+            val found = try { contentResolver.openInputStream(uri)?.use { Backup.read(this, it) } } catch (e: Exception) { null }
             runOnUiThread {
-                android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("Restore this backup?")
-                    .setMessage("Your rings, quick apps, folders and settings" + (if (photo.isNotEmpty()) ", and the backdrop photo," else "") +
-                        " will be replaced with the ones in the file.")
-                    .setPositiveButton("Restore") { _, _ -> applyBackup(prefs, photo) }
-                    .setNegativeButton("Cancel") { _, _ -> setup.setStatus("Nothing changed.") }
-                    .show()
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (found == null) { setup.setStatus("That file isn't a Pane backup."); return@runOnUiThread }
+                setup.setStatus("")
+                val day = if (found.savedAt > 0L) " from " + java.time.Instant.ofEpochMilli(found.savedAt).atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("MMMM d")) else ""
+                val photos = found.photos
+                ask.show("Restore this backup?", "Your rings, apps, folders, layout and settings become the ones$day" +
+                    (if (photos > 0) ", with its $photos photos." else ". It has no photo sets in it, so yours stay as they are."),
+                    listOf(Ask.Button("Cancel") { setup.setStatus("Nothing changed."); true },
+                        Ask.Button("Restore", main = true) { applyBackup(found); true }))
             }
         }.start()
     }
 
-    private fun applyBackup(prefs: org.json.JSONObject, photo: String) {
+    private fun applyBackup(found: Backup.Found) {
+        setup.setStatus("Restoring…")
         Thread {
-            if (photo.isNotEmpty()) {
-                try { backdropFile.writeBytes(android.util.Base64.decode(photo, android.util.Base64.DEFAULT)) } catch (e: Exception) { }
-            }
+            val ok = try { Backup.apply(this, store, found); true } catch (e: Exception) { false }
             runOnUiThread {
-                val n = store.importJson(prefs)
                 Glyph.style = store.iconStyle; Glyph.tintRing = store.iconTint; Glyph.overrides = store.iconOverrides()
                 Fonts.init(this, store.appFont)
-                Toast.makeText(this, "Restored $n settings.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (ok) "Your backup is back." else "Part of that backup couldn't be restored.", Toast.LENGTH_SHORT).show()
                 reopenSettings = true
                 recreate()
             }

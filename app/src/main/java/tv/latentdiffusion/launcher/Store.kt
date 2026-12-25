@@ -184,6 +184,11 @@ class Store(ctx: Context) {
         prefs.edit().putString("album_sets", a.toString()).apply()
     }
 
+    /** Sets you deleted, whose photos go the next time Bloom starts (Undo takes one back out of here). */
+    var setsTrash: Set<String>
+        get() = prefs.getStringSet("album_trash", emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet("album_trash", HashSet(v)).apply()
+
     /** The set in use now ("" the first). */
     var albumSet: String
         get() = prefs.getString("album_set", "") ?: ""
@@ -208,6 +213,35 @@ class Store(ctx: Context) {
         if (p == null) o.remove(name) else o.put(name, org.json.JSONArray().put(p[0].toDouble()).put(p[1].toDouble()).put(p[2].toDouble()))
         prefs.edit().putString("album_place", o.toString()).apply()
     }
+
+    /**
+     * Each photo's own look, if you gave it one (Edit the look live, on This photo): dim %, blur and color by
+     * file name. The rest use [lookBase].
+     */
+    var lookPerPhoto: Boolean
+        get() = bool("album_look_each", true)
+        set(v) = setBool("album_look_each", v)
+    var lookBase: IntArray?
+        get() = prefs.getString("album_look_base", null)?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 3 }?.toIntArray()
+        set(v) = prefs.edit().putString("album_look_base", v?.joinToString(",")).apply()
+
+    fun photoLook(name: String): IntArray? = try {
+        val a = org.json.JSONObject(prefs.getString("album_look", "{}") ?: "{}").optJSONArray(name)
+        if (a == null || a.length() < 3) null else IntArray(3) { a.getInt(it) }
+    } catch (e: Exception) { null }
+
+    fun setPhotoLook(name: String, v: IntArray?) {
+        val o = try { org.json.JSONObject(prefs.getString("album_look", "{}") ?: "{}") } catch (e: Exception) { org.json.JSONObject() }
+        if (v == null) o.remove(name) else o.put(name, org.json.JSONArray(v.toList()))
+        prefs.edit().putString("album_look", o.toString()).apply()
+    }
+
+    fun clearPhotoLooks() = prefs.edit().remove("album_look").apply()
+
+    /** The look as it is now, the way [photoLook] keeps it. */
+    var lookNow: IntArray
+        get() = intArrayOf(bdDim, bdBlur, bdTone)
+        set(v) { bdDim = v[0]; bdBlur = v[1]; bdTone = v[2] }
 
     /** When the photo last changed (ms). */
     var albumAt: Long
@@ -445,7 +479,7 @@ class Store(ctx: Context) {
     fun exportJson(): org.json.JSONObject {
         val out = org.json.JSONObject()
         for ((k, v) in prefs.all) {
-            if (k.startsWith("dexcom_") || k in setOf("weather_cache", "weather_time", "weather_json", "verse_text", "verse_day", "look_sig", "subject_sig")) continue
+            if (k.startsWith("dexcom_") || k in setOf("weather_cache", "weather_time", "weather_json", "verse_text", "verse_day", "look_sig", "subject_sig", "album_trash", "notes_text")) continue
             val o = org.json.JSONObject()
             when (v) {
                 is Boolean -> o.put("t", "b").put("v", v)
@@ -461,13 +495,18 @@ class Store(ctx: Context) {
         return out
     }
 
-    /** Replaces the layout and settings with a backup (keeps the Dexcom login). Returns how many values were restored. */
-    fun importJson(json: org.json.JSONObject): Int {
+    /**
+     * Replaces the layout and settings with a backup (keeps the Dexcom login). [keepPhotos]: the backup came
+     * without its photos, so the photo sets, what's in them and the profiles on this phone stay as they are.
+     * Returns how many values were restored.
+     */
+    fun importJson(json: org.json.JSONObject, keepPhotos: Boolean): Int {
+        fun stays(k: String) = k.startsWith("dexcom_") || keepPhotos && (k.startsWith("album_") || k.startsWith("profile"))
         val e = prefs.edit()
-        for (k in prefs.all.keys) if (!k.startsWith("dexcom_")) e.remove(k)
+        for (k in prefs.all.keys) if (!stays(k)) e.remove(k)
         var n = 0
         for (k in json.keys()) {
-            if (k.startsWith("dexcom_")) continue
+            if (stays(k)) continue
             val o = json.optJSONObject(k) ?: continue
             when (o.optString("t")) {
                 "b" -> e.putBoolean(k, o.optBoolean("v"))

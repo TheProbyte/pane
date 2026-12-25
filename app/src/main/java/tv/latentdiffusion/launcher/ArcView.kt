@@ -511,6 +511,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     private val mBarRect = RectF()
     // A Chime timer as a ring round the dot, its time inside the dot; tap the dot to pause or go on.
     private var timerShown = false
+    private var timerRinging = false
     private val timerTap = Runnable { tapTimer() }
     // Flick down from the dot: camera.
     private var armCamera = false
@@ -1897,6 +1898,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
             if (urgentShown) postInvalidateDelayed(40L)
             // A timer's ring ticks down once a second; the music card's line moves while it plays.
             else if (mCardOpen && host.glance.playing) postInvalidateDelayed(250L)
+            // Done, it breathes: a steady 30 or so redraws a second, only until you stop it.
+            else if (timerRinging) postInvalidateDelayed(28L)
             else if (timerShown) postInvalidateDelayed(1000L - System.currentTimeMillis() % 1000L + 15L)
         }
     }
@@ -4475,6 +4478,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     private fun drawTimerRing(c: Canvas, r: Float, bloomed: Float) {
         val t = host.chime.shown()
         timerShown = t != null
+        timerRinging = t?.ringing == true
         if (t == null) return
         val a = (1f - bloomed) * puckArrive.value.coerceIn(0f, 1f)
         if (a <= 0.01f) return
@@ -4482,7 +4486,8 @@ class ArcView(context: Context, private val host: Host) : View(context) {
         val frac = if (t.ringing || t.total <= 0) 1f else (left.toFloat() / t.total).coerceIn(0f, 1f)
         val rr = r + 7f * d
         val col = if (t.ringing || (t.running && left < 10_000L)) Retro.RETRO_RING[0] else Retro.RING[1]
-        val pulse = if (t.ringing) 0.6f + 0.4f * abs(((System.currentTimeMillis() % 1200L) / 600f) - 1f) else 1f
+        // Done: it breathes, slow and even.
+        val pulse = if (t.ringing) 0.72f + 0.28f * kotlin.math.cos((SystemClock.uptimeMillis() % 1600L) / 1600.0 * 2.0 * Math.PI).toFloat() else 1f
         // The part of the ring that's on screen: its first and last angle, going clockwise.
         var start = -90f
         var sweep = 360f

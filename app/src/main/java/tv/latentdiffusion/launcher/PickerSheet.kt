@@ -76,6 +76,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
     private var onChoose: ((AppEntry) -> Unit)? = null
     /** Set by the home screen: adds a typed web address as a web app. */
     var onAddWebApp: ((String) -> Unit)? = null
+    /** Set by the home screen: a few words on its pill. */
+    var say: (String) -> Unit = {}
     private var onClear: (() -> Unit)? = null
     private var filtered: List<AppEntry> = emptyList()
     /**
@@ -540,7 +542,7 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
     private fun startTimer(secs: Int) {
         // Chime takes it quietly (and the ring round the dot shows it); otherwise the phone's clock app.
         if (ChimeLink(context) {}.startTimer(secs)) {
-            android.widget.Toast.makeText(context, "Timer set: ${SearchSmarts.describeSeconds(secs)}", android.widget.Toast.LENGTH_SHORT).show()
+            say("Timer set: ${SearchSmarts.describeSeconds(secs)}")
             hide()
             return
         }
@@ -550,9 +552,9 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(i)
-            android.widget.Toast.makeText(context, "Timer set: ${SearchSmarts.describeSeconds(secs)}", android.widget.Toast.LENGTH_SHORT).show()
+            say("Timer set: ${SearchSmarts.describeSeconds(secs)}")
         } catch (e: Exception) {
-            android.widget.Toast.makeText(context, "No clock app could set a timer.", android.widget.Toast.LENGTH_SHORT).show()
+            say("No clock app could set a timer.")
         }
         hide()
     }
