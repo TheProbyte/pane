@@ -91,6 +91,11 @@ class Store(ctx: Context) {
         set(v) = setInt("ring_size", v)
 
     /** 0 off, 1 light, 2 strong. */
+    /** The calendar new plans go in (its id on this phone; -1: your main one). */
+    var addCalendar: Long
+        get() = prefs.getLong("add_calendar", -1L)
+        set(v) = prefs.edit().putLong("add_calendar", v).apply()
+
     var haptics: Int
         get() = int("haptics", 1)
         set(v) = setInt("haptics", v)

@@ -1,7 +1,6 @@
 package tv.latentdiffusion.launcher
 
 import android.annotation.SuppressLint
-import android.app.BroadcastOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
@@ -211,7 +210,7 @@ class ScratchPad(
                     say("Saved to Notes", "Open") {
                         // Straight to Notes, where the new note is at the top.
                         try {
-                            context.packageManager.getLaunchIntentForPackage(NOTES)?.let { context.startActivity(it) }
+                            context.packageManager.getLaunchIntentForPackage(NotesLink.APP)?.let { context.startActivity(it) }
                         } catch (e: Exception) { }
                     }
                 }
@@ -875,7 +874,7 @@ class ScratchPad(
     /** Whether Notes is installed, looked at each time the pane comes in (not every frame). */
     private var notesThere = false
     private fun lookForNotes() {
-        notesThere = try { context.packageManager.getPackageInfo(NOTES, 0); true } catch (e: Exception) { false }
+        notesThere = NotesLink.there(context)
     }
 
     /** Every length as a part of the page's width, the way Notes keeps drawings. */
@@ -918,17 +917,9 @@ class ScratchPad(
         } catch (e: Exception) { }
     }
 
-    /** Hands the drawing and words to Notes quietly; Notes checks it really came from Pane. */
-    private fun sendToNotes(text: String): Boolean = try {
-        val i = Intent(NOTES_ACTION).setPackage(NOTES)
-        if (strokes.isNotEmpty()) i.putExtra(EXTRA_INK, inkJson().toString())
-        if (text.isNotEmpty()) i.putExtra(Intent.EXTRA_TEXT, text)
-        if (Build.VERSION.SDK_INT >= 34) {
-            val opts = BroadcastOptions.makeBasic().apply { setShareIdentityEnabled(true) }
-            context.sendBroadcast(i, null, opts.toBundle())
-            true
-        } else false
-    } catch (e: Exception) { false }
+    /** Hands the drawing and words to Notes quietly. */
+    private fun sendToNotes(text: String): Boolean =
+        NotesLink.keep(context, text, if (strokes.isNotEmpty()) inkJson().toString() else null)
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
@@ -982,9 +973,6 @@ class ScratchPad(
     }
 
     companion object {
-        const val NOTES = "com.theprobyte.notes"
-        const val NOTES_ACTION = "com.theprobyte.notes.FROM_PANE"
-        const val EXTRA_INK = "com.theprobyte.notes.extra.INK"
         private const val COLOURS = 8
         /** How far around your finger the eraser reaches, in dp. */
         private const val RUB = 14f

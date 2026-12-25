@@ -78,6 +78,11 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
     var onAddWebApp: ((String) -> Unit)? = null
     /** Set by the home screen: a few words on its pill. */
     var say: (String) -> Unit = {}
+    /** Set by the home screen: puts a plan typed here on the calendar. */
+    var onPlan: ((PlanWords.Found) -> Unit)? = null
+    var planWords: (PlanWords.Found) -> String = { "" }
+    /** What Go does when no app matches: the note, plan or call the words ask for. */
+    private var command: (() -> Unit)? = null
     private var onClear: (() -> Unit)? = null
     private var filtered: List<AppEntry> = emptyList()
     /**
@@ -178,7 +183,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
                     // Math with no app match: Go copies the answer.
                     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("result", sum.copy))
                     hide()
-                } else if (mode == Mode.SEARCH) webSearch(q)
+                } else if (command != null) command?.invoke()
+                else if (mode == Mode.SEARCH) webSearch(q)
                 true
             } else {
                 false
@@ -539,6 +545,39 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
         into.addView(row)
     }
 
+    /** Someone you know, with Call and Text beside them. [texting]: which of the two was asked for (it's lit), or null. */
+    private fun contactRow(p: People.Person, texting: Boolean?, into: LinearLayout) {
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val kicker = when { p.number == null || texting == null -> "CONTACT"; texting && p.words.isNotEmpty() -> "TEXT “${p.words}”"; texting -> "TEXT"; else -> "CALL" }
+        val names = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        extraRow(kicker, p.name, Retro.RING[0], names) {
+            when {
+                p.number == null || texting == null -> openIntent(Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.getLookupUri(p.id, p.lookup)))
+                texting -> text(p)
+                else -> call(p)
+            }
+        }
+        row.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (p.number != null) for ((label, main, act) in listOf(Triple("Call", texting == false) { call(p) }, Triple("Text", texting == true) { text(p) })) {
+            row.addView(TextView(context).apply {
+                text = label
+                gravity = Gravity.CENTER
+                typeface = Fonts.bodyMedium
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(dp(16), 0, dp(16), 0)
+                if (main) Lens.main(this) else Lens.plain(this)
+                setOnClickListener { act() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { leftMargin = dp(8) })
+        }
+        into.addView(row)
+    }
+
+    /** The phone app with the number in, for you to press call. */
+    private fun call(p: People.Person) = openIntent(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", p.number, null)))
+
+    private fun text(p: People.Person) =
+        openIntent(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", p.number, null)).apply { if (p.words.isNotEmpty()) putExtra("sms_body", p.words) })
+
     private fun startTimer(secs: Int) {
         // Chime takes it quietly (and the ring round the dot shows it); otherwise the phone's clock app.
         if (ChimeLink(context) {}.startTimer(secs)) {
@@ -581,6 +620,7 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
 
     private fun buildExtras(q: String) {
         extrasBox.removeAllViews()
+        command = null
         val gen = ++contactsGen
         if (mode != Mode.SEARCH || q.isBlank()) { extrasBox.visibility = GONE; return }
         val needle = q.trim().lowercase()
@@ -599,6 +639,25 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
                 hide()
             }
         }
+        val noted = PlanWords.note(q)?.takeIf { NotesLink.there(context) }
+        if (noted != null) {
+            val keep = {
+                val ok = NotesLink.keep(context, noted)
+                hide()
+                say(if (ok) "Kept in Notes" else "Notes couldn't take that.")
+            }
+            command = keep
+            extraRow("KEEP IN NOTES", noted, Retro.RING[1]) { keep() }
+        }
+        val reach = PlanWords.reach(q)
+        // A sum or a timer isn't a plan, nor is a web address.
+        if (noted == null && !q.contains("://") && SearchSmarts.timerSeconds(needle) == null && Calc.answer(q) == null) {
+            PlanWords.read(q)?.takeIf { it.said }?.let { f ->
+                val add = { hide(); onPlan?.invoke(f); Unit }
+                if (reach == null) command = add
+                extraRow("ADD TO CALENDAR", "${f.title} · ${planWords(f)}", Retro.RING[2]) { add() }
+            }
+        }
         val contactsBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         // When apps match too, keep the rest short so the apps row and the box never get squeezed.
         val appsToo = filtered.isNotEmpty()
@@ -610,29 +669,15 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
             extrasBox.addView(contactsBox)
             val act = context as? Activity
             if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-                val resolver = context.contentResolver
                 val query = q.trim()
                 contactsWorker.execute {
-                    val found = ArrayList<Triple<Long, String, String>>()
-                    try {
-                        val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(query))
-                        resolver.query(
-                            uri,
-                            arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.LOOKUP_KEY, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
-                            null, null, null,
-                        )?.use { c ->
-                            while (c.moveToNext() && found.size < maxContacts) {
-                                val name = c.getString(2) ?: continue
-                                found.add(Triple(c.getLong(0), c.getString(1) ?: "", name))
-                            }
-                        }
-                    } catch (e: Exception) { }
+                    val found = if (reach == null) People.find(context, query, maxContacts) else People.reach(context, reach.second, maxContacts)
                     post {
                         if (gen != contactsGen) return@post
-                        for ((id, lookup, name) in found) {
-                            extraRow("CONTACT", name, Retro.RING[0], contactsBox) {
-                                openIntent(Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.getLookupUri(id, lookup)))
-                            }
+                        for ((i, p) in found.withIndex()) {
+                            contactRow(p, reach?.first, contactsBox)
+                            // "call mom", then Go: the first one that has a number.
+                            if (i == 0 && reach != null && p.number != null) command = { if (reach.first) text(p) else call(p) }
                         }
                     }
                 }

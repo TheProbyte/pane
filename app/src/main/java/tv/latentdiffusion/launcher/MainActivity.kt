@@ -61,6 +61,14 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
     private var backdropGen = 0
     private val lookFile by lazy { File(filesDir, HomeBackdrop.LOOK_FILE) }
     internal lateinit var undoPill: UndoPill
+    /** Adding to the calendar, from its pane and from search. */
+    private val plans by lazy {
+        Plans(this, store, ask, { words, undo -> if (undo == null) toast(words) else undoPill.show(words, Retro.RING[1], undo = undo) },
+            { requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR), REQ_PLAN) }) { day ->
+            calendar.planned(day)
+            PieceData.ensureCalendar(this, store, force = true) { arc.invalidate() }
+        }
+    }
     /** Home as it was, melting into home as it is (the next photo, another set or profile). */
     private lateinit var veil: Veil
     /** Bloom's own card for asking and telling (never the phone's dialogs). */
@@ -229,6 +237,8 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         sheet = PickerSheet(this, repo, store)
         sheet.onAddWebApp = { url -> addWebApp(url) }
         sheet.say = { toast(it) }
+        sheet.onPlan = { plans.add(it) }
+        sheet.planWords = { plans.whenWords(it) }
         sheet.glassSource = {
             val p = backdrop
             val b = backdropBlur
@@ -252,6 +262,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), REQ_CALENDAR)
         }
         calendar.onPinsChanged = { arc.invalidate() }
+        calendar.onAdd = { plans.card(it) }
         root.addView(calendar, FrameLayout.LayoutParams(match, match))
         root.addView(setup, FrameLayout.LayoutParams(match, match))
         root.addView(sheet, FrameLayout.LayoutParams(match, match))
@@ -622,6 +633,11 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
                 setup.setStatus(if (granted) "Weather is on." else "Weather needs location to know where you are.")
             }
             REQ_CALENDAR -> { calendar.reload(); PieceData.ensureCalendar(this, store, force = true) { arc.invalidate() } }
+            REQ_PLAN -> {
+                calendar.reload()
+                PieceData.ensureCalendar(this, store, force = true) { arc.invalidate() }
+                plans.permissionAnswered()
+            }
             REQ_STEPS -> {
                 if (granted) PieceData.ensureSteps(this, force = true) { arc.invalidate() }
                 else toast("Steps need Health Connect permission.")
@@ -2370,6 +2386,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         private const val REQ_BIND_WIDGET = 48
         private const val REQ_CONFIG_WIDGET = 49
         private const val REQ_STEPS = 50
+        private const val REQ_PLAN = 52
         private const val WIDGET_HOST_ID = 0x0B10
     }
 }

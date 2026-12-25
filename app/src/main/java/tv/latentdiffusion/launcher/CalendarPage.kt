@@ -1353,16 +1353,20 @@ class CalendarPage(
         } catch (e: Exception) { }
     }
 
-    private fun addEvent(day: LocalDate) {
-        val zone = ZoneId.systemDefault()
-        val start = day.atTime(LocalTime.of(9, 0)).atZone(zone).toInstant().toEpochMilli()
-        try {
-            context.startActivity(Intent(Intent.ACTION_INSERT)
-                .setData(CalendarContract.Events.CONTENT_URI)
-                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
-                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + 60 * 60 * 1000L)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) { }
+    /** Set by home: opens the card for adding a plan to that day. */
+    var onAdd: ((LocalDate) -> Unit)? = null
+    private fun addEvent(day: LocalDate) { onAdd?.invoke(day) }
+
+    /** A plan was added or taken back out: [day] is chosen so you see it there (null: just read again). */
+    fun planned(day: LocalDate?) {
+        loadedFor = null
+        if (day != null && isOpen) {
+            val m = YearMonth.from(day)
+            selected = day
+            if (cardOpen && cardFor != null) cardFor = day
+            if (shown != m) goTo(m, day, if (m.isAfter(shown)) 1 else -1) else month.invalidate()
+        }
+        load(shown)
     }
 
     // ---------------------------------------------------------------- the month grid
