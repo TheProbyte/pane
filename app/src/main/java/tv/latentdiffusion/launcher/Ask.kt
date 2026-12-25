@@ -100,6 +100,9 @@ class Ask(
         card.requestLayout()
     }
 
+    /** How much of the bottom of the screen it takes (the pill sits above it). */
+    fun coverBottom(): Int = if (card.height > 0) card.height + (card.layoutParams as LayoutParams).bottomMargin else 0
+
     /** The card, with [message] under [heading], then whatever [fill] adds, then [buttons]. */
     fun show(heading: String, message: String = "", buttons: List<Button>, onClose: (() -> Unit)? = null, fill: (LinearLayout) -> Unit = {}) {
         onClosed?.invoke()

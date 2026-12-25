@@ -94,6 +94,13 @@ class UndoPill(
 
     /** Just a word, with nothing to press (it wraps if it's long; tap or flick it away). */
     fun say(message: String, forMs: Long = 2600L + message.length * 28L) {
+        // Already saying something (a download counting up): the words change where they are.
+        if (visibility == VISIBLE && onUndo == null && !isSingleLine && alpha > 0.5f) {
+            text = message
+            reposition()
+            hideIn(forMs)
+            return
+        }
         onUndo = null
         isSingleLine = false
         maxLines = 4

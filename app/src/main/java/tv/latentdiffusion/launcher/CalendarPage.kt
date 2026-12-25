@@ -22,7 +22,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -922,22 +921,20 @@ class CalendarPage(
     }.apply { maxX = 1e6f; minX = -14f * d }
 
     private fun openCard() {
-        cardLayer.animate().cancel()
         if (!cardShowing) {
             cardShowing = true
             cardLayer.visibility = VISIBLE
             cardLayer.alpha = 0f
             card.translationY = resources.displayMetrics.heightPixels * 0.55f
         }
-        cardLayer.animate().alpha(1f).setStartDelay(0L).setDuration(Motion.ms(220L)).start()
+        Motion.glide(cardLayer, Motion.text(), alpha = 1f)
         cardSpring.start(card.translationY, 0f, 0f) {}
     }
 
     private fun hideCard(v: Float = 0f) {
         if (!cardShowing) return
         cardShowing = false
-        cardLayer.animate().cancel()
-        cardLayer.animate().alpha(0f).setStartDelay(60L).setDuration(Motion.ms(220L)).start()
+        Motion.glide(cardLayer, Motion.text(), alpha = 0f, after = 60L)
         val away = max(card.height.toFloat(), resources.displayMetrics.heightPixels * 0.5f) + 40f * d
         cardSpring.start(card.translationY, max(v, 0f), away) {
             if (!cardShowing) {
@@ -951,11 +948,7 @@ class CalendarPage(
     private fun staggerIn(box: LinearLayout) {
         for (i in 0 until box.childCount) {
             val v = box.getChildAt(i)
-            v.animate().cancel()
-            v.alpha = 0f
-            v.translationY = 12f * d
-            v.animate().alpha(1f).translationY(0f).setStartDelay(70L + i * 38L).setDuration(Motion.ms(300L))
-                .setInterpolator(DecelerateInterpolator(2f)).start()
+            Motion.enter(v, 70L + i * 38L, 12f)
         }
     }
 
@@ -1274,13 +1267,12 @@ class CalendarPage(
         val parts = r.tag as? RowParts ?: return
         parts.sub.text = subText(parts.base, pinned)
         parts.sub.alpha = 0.25f
-        parts.sub.animate().alpha(1f).setDuration(Motion.ms(320L)).start()
+        Motion.glide(parts.sub, Motion.text(), alpha = 1f)
         val ring = parts.ring
-        ring.animate().cancel()
         if (pinned) {
             ring.visibility = VISIBLE
             ring.scaleX = 0.2f; ring.scaleY = 0.2f; ring.alpha = 0f
-            ring.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(Motion.ms(460L)).setInterpolator(android.view.animation.OvershootInterpolator(2.4f)).start()
+            Motion.glide(ring, Motion.arrive(), alpha = 1f, scale = 1f)
             ring.wind(progress)
             val glow = GradientDrawable().apply { cornerRadius = 14f * d; setColor(Retro.withAlpha(Retro.RING[1], 0.18f)) }
             r.background = glow
@@ -1291,7 +1283,7 @@ class CalendarPage(
                 start()
             }
         } else {
-            ring.animate().scaleX(0.3f).scaleY(0.3f).alpha(0f).setDuration(Motion.ms(220L)).withEndAction { ring.visibility = GONE }.start()
+            Motion.glide(ring, Motion.leave(), alpha = 0f, scale = 0.3f) { ring.visibility = GONE }
         }
     }
 

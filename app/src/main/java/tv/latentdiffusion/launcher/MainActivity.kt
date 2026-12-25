@@ -233,6 +233,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         }
         setup = SetupView(this, store, this)
         setup.glassSource = sheet.glassSource
+        setup.say = { undoPill.say(it) }
         night = NightOverlay(this, store)
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         root.addView(arc, FrameLayout.LayoutParams(match, match))
@@ -321,7 +322,14 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             override fun setTurn(p: HomeWidgets.Piece, v: Int) { noteEdit(); arc.setPieceTurn(p, v); offerEditUndo("Turned") }
         })
         root.addView(widgetBar, FrameLayout.LayoutParams(match, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM))
-        undoPill.above = { if (::scratch.isInitialized && scratch.isOpen) scratch.coverBottom() else widgetBar.coverBottom() }
+        undoPill.above = {
+            when {
+                ::ask.isInitialized && ask.isOpen -> ask.coverBottom()
+                ::scratch.isInitialized && scratch.isOpen -> scratch.coverBottom()
+                widgetBar.isOpen -> widgetBar.coverBottom()
+                else -> setup.coverBottom()
+            }
+        }
         // The bar hops and changes height; the undo pill keeps just above it.
         widgetBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (undoPill.visibility == android.view.View.VISIBLE) undoPill.reposition() }
         iconMenu = IconMenu(this, store) { sheet.glassSource?.invoke() }

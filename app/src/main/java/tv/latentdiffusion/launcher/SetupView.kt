@@ -134,6 +134,9 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
 
     // ---------------------------------------------------------------- the hub
 
+    /** Low by your thumb, on every page: back (on a page), search, and Done. */
+    private val dock = LinearLayout(ctx)
+    private val dockBack = TextView(ctx)
     private val hub = ScrollView(ctx)
     private val hubCol = LinearLayout(ctx)
     private val search = EditText(ctx)
@@ -141,6 +144,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
     private val tiles = LinearLayout(ctx)
     private val hubStatus = TextView(ctx)
     // The updates card on the front page of Settings.
+    private val hubTitle = TextView(ctx)
+    private val upd = LinearLayout(ctx)
     private val updTitle = TextView(ctx)
     private val updSub = TextView(ctx)
     private val updAction = TextView(ctx)
@@ -181,6 +186,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             p.scroll.visibility = GONE
             addView(p.scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
+        buildDock()
+        addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, dp(DOCK), Gravity.BOTTOM))
         setOnApplyWindowInsetsListener { _, insets ->
             val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
             val bars = insets.getInsets(WindowInsets.Type.systemBars())
@@ -193,9 +200,17 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
 
     private fun pad() {
         welcomeCol.setPadding(dp(32), topInset + dp(64), dp(32), bottomInset + dp(32))
-        hubCol.setPadding(dp(22), topInset + dp(40), dp(22), bottomInset + dp(28))
-        for (p in pages) p.col.setPadding(dp(22), topInset + dp(14), dp(22), bottomInset + dp(40))
+        val under = bottomInset + dp(12 + DOCK + 20)
+        hubCol.setPadding(dp(22), topInset + dp(40), dp(22), under)
+        for (p in pages) p.col.setPadding(dp(22), topInset + dp(30), dp(22), under)
+        (dock.layoutParams as? LayoutParams)?.let {
+            it.setMargins(dp(14), 0, dp(14), bottomInset + dp(12))
+            dock.requestLayout()
+        }
     }
+
+    /** How much of the bottom of the screen the dock takes (the pill sits above it). */
+    fun coverBottom(): Int = if (isShowing && dock.visibility == VISIBLE) bottomInset + dp(12 + DOCK) else 0
 
     private fun lp() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
@@ -284,64 +299,14 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         hub.isFillViewport = true
         hubCol.orientation = LinearLayout.VERTICAL
         hubCol.addView(stripe(), lp().apply { leftMargin = dp(6) })
-        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-        head.addView(TextView(context).apply {
-            text = "Settings"
-            typeface = Fonts.display
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 36f)
-            setTextColor(Retro.INK)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(TextView(context).apply {
-            text = "Done"
-            typeface = Fonts.bodyMedium
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setTextColor(Retro.RING[1])
-            setPadding(dp(14), dp(10), dp(6), dp(12))
-            setOnClickListener { tick(); hide() }
-        })
-        hubCol.addView(head, lp().apply { topMargin = dp(14); leftMargin = dp(4) })
-
-        // Search
-        val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), 0, dp(10), 0)
-        }
-        bar.background = Glass(22f * d, d, Glass.Depth.WELL)
-        bar.addView(SearchGlyph(context), LinearLayout.LayoutParams(dp(18), dp(18)))
-        search.hint = "Search settings"
-        search.typeface = Fonts.body
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        search.setTextColor(Retro.INK)
-        search.setHintTextColor(Retro.FAINT)
-        search.background = null
-        search.isSingleLine = true
-        search.imeOptions = EditorInfo.IME_ACTION_SEARCH
-        search.setPadding(dp(10), dp(12), dp(4), dp(12))
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = showResults(s?.toString() ?: "")
-        })
-        bar.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val clear = TextView(context).apply {
-            text = "×"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            setTextColor(Retro.DIM)
-            setPadding(dp(10), 0, dp(6), dp(2))
-            visibility = GONE
-            setOnClickListener { search.setText("") }
-        }
-        bar.addView(clear)
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { clear.visibility = if (s.isNullOrEmpty()) GONE else VISIBLE }
-        })
-        hubCol.addView(bar, lp().apply { topMargin = dp(18) })
+        hubTitle.text = "Settings"
+        hubTitle.typeface = Fonts.display
+        hubTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
+        hubTitle.setTextColor(Retro.INK)
+        hubCol.addView(hubTitle, lp().apply { topMargin = dp(14); leftMargin = dp(4) })
 
         // Updates, right on the front page: one tap checks, and a waiting build says so here.
-        val upd = LinearLayout(context).apply {
+        upd.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(12), dp(12), dp(12))
@@ -368,7 +333,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
             val f = Updater.found
             if (f != null && f.build > Updater.build(context)) actions.confirmUpdate(f, updReport) else actions.checkUpdates(updReport)
         }
-        hubCol.addView(upd, lp().apply { topMargin = dp(10) })
+        hubCol.addView(upd, lp().apply { topMargin = dp(18) })
         refreshUpdateCard()
 
         results.orientation = LinearLayout.VERTICAL
@@ -400,6 +365,73 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         hubStatus.setPadding(dp(6), dp(22), dp(6), 0)
         hubCol.addView(hubStatus, lp())
         hub.addView(hubCol, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun buildDock() {
+        dock.orientation = LinearLayout.HORIZONTAL
+        dock.gravity = Gravity.CENTER_VERTICAL
+        dock.isClickable = true
+        dock.setPadding(dp(8), dp(8), dp(8), dp(8))
+
+        dockBack.text = "‹"
+        dockBack.gravity = Gravity.CENTER
+        dockBack.typeface = Fonts.bodyMedium
+        dockBack.includeFontPadding = false
+        dockBack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+        dockBack.setPadding(0, 0, dp(2), dp(4))
+        dockBack.contentDescription = "Back"
+        Lens.plain(dockBack)
+        dockBack.visibility = GONE
+        dockBack.setOnClickListener { tick(); closePage() }
+        dock.addView(dockBack, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
+
+        val bar = LinearLayout(context)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.setPadding(dp(16), 0, dp(6), 0)
+        bar.background = Glass(24f * d, d, Glass.Depth.WELL)
+        bar.addView(SearchGlyph(context), LinearLayout.LayoutParams(dp(18), dp(18)))
+        search.hint = "Search settings"
+        search.typeface = Fonts.body
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        search.setTextColor(Retro.INK)
+        search.setHintTextColor(Retro.FAINT)
+        search.background = null
+        search.isSingleLine = true
+        search.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        search.setPadding(dp(10), dp(12), dp(4), dp(12))
+        bar.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val clear = TextView(context).apply {
+            text = "×"
+            contentDescription = "Clear"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextColor(Retro.DIM)
+            setPadding(dp(10), 0, dp(10), dp(2))
+            visibility = GONE
+            setOnClickListener { search.setText("") }
+        }
+        bar.addView(clear)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                clear.visibility = if (s.isNullOrEmpty()) GONE else VISIBLE
+                // Typed from a page: the results are on the front page, so it steps back there.
+                if (!s.isNullOrEmpty() && current != null) closePage(keepTyping = true)
+                showResults(s?.toString() ?: "")
+            }
+        })
+        dock.addView(bar, LinearLayout.LayoutParams(0, dp(48), 1f))
+
+        val done = TextView(context)
+        done.text = "Done"
+        done.gravity = Gravity.CENTER
+        done.typeface = Fonts.bodyMedium
+        done.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        done.setPadding(dp(18), 0, dp(18), 0)
+        Lens.main(done)
+        done.setOnClickListener { tick(); hide() }
+        dock.addView(done, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { leftMargin = dp(8) })
     }
 
     private fun refreshUpdateCard() {
@@ -444,10 +476,20 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         if (query.isEmpty()) {
             results.visibility = GONE
             tiles.visibility = VISIBLE
+            hubTitle.visibility = VISIBLE
+            upd.visibility = VISIBLE
+            hubStatus.visibility = VISIBLE
+            hubCol.gravity = Gravity.TOP
             return
         }
+        // While you search, what's found sits right above the box, by your thumb.
         tiles.visibility = GONE
+        hubTitle.visibility = GONE
+        upd.visibility = GONE
+        hubStatus.visibility = GONE
+        hubCol.gravity = Gravity.BOTTOM
         results.visibility = VISIBLE
+        hub.post { hub.fullScroll(FOCUS_DOWN) }
         val words = query.split(' ').filter { it.isNotBlank() }
         val found = items.filter { item -> words.all { item.hay.contains(it) } }.take(24)
         if (found.isEmpty()) {
@@ -493,26 +535,6 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         p.scroll.isVerticalScrollBarEnabled = false
         p.scroll.isFillViewport = true
         p.col.orientation = LinearLayout.VERTICAL
-        val back = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), dp(12), dp(8))
-            setOnClickListener { tick(); closePage() }
-        }
-        back.addView(TextView(context).apply {
-            text = "‹"
-            typeface = Fonts.body
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
-            setTextColor(Retro.INK)
-            setPadding(0, 0, dp(8), dp(4))
-        })
-        back.addView(TextView(context).apply {
-            text = "Settings"
-            typeface = Fonts.bodyMedium
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTextColor(Retro.DIM)
-        })
-        p.col.addView(back, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         p.col.addView(TextView(context).apply {
             text = name
             typeface = Fonts.display
@@ -1325,7 +1347,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         p.scroll.alpha = 0f
         Motion.glide(p.scroll, Motion.sheet(), x = 0f, alpha = 1f) { if (highlight != null) reveal(p, highlight) }
         // Its sections follow one after another.
-        for (k in 2 until p.col.childCount) ease(p.col.getChildAt(k), 60L + (k - 2) * 34L, 18f)
+        for (k in 1 until p.col.childCount) ease(p.col.getChildAt(k), 60L + (k - 1) * 34L, 18f)
+        showBack(true)
         Motion.glide(hub, Motion.settle(), x = -w * 0.25f, alpha = 0f)
         watchBack(true)
     }
@@ -1334,16 +1357,24 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
     internal fun debugPage(i: Int) = openPage(i, null)
 
     /** Back to the tiles. [swiped]: the page was already on its way out under your finger, so it keeps going. */
-    private fun closePage(swiped: Boolean = false) {
+    private fun closePage(swiped: Boolean = false, keepTyping: Boolean = false) {
         val p = current ?: return
         current = null
         swiping = false
         watchBack(false)
-        hideKeyboard()
+        if (!keepTyping) hideKeyboard()
+        showBack(false)
         val w = width.toFloat().coerceAtLeast(1f)
         Motion.glide(p.scroll, Motion.leave(), x = if (swiped) w else w * 0.6f, alpha = 0f) { if (current !== p) p.scroll.visibility = GONE }
         hub.visibility = VISIBLE
         Motion.glide(hub, Motion.settle(), x = 0f, alpha = 1f)
+    }
+
+    /** The dock's back button comes in beside the search box on a page, and leaves with it. */
+    private fun showBack(on: Boolean) {
+        if (on == (dockBack.visibility == VISIBLE)) return
+        dockBack.visibility = if (on) VISIBLE else GONE
+        if (on) Motion.squeeze(dockBack, 1f, from = 0.6f)
     }
 
     // ================================================================ swiping back from a page
@@ -1574,6 +1605,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         background = if (src != null) GlassDrawable(this, src.first, src.second, 0f, d) else GradientDrawable().apply { setColor(Retro.BG) }
         // Panes of the house glass: see-through, so the frosted photo (or the plain dark) carries on through them.
         for (c in cards) if (c.background !is Glass) c.background = Glass(22f * d, d)
+        dock.background = Glass.over(dock, src, DOCK / 2f * d, d, Glass.Depth.FLOAT)
         // Each tile is lit from inside in its icon's colour, as the siblings' are.
         tileViews.forEachIndexed { i, t ->
             val g = t.background as? Glass ?: Glass(24f * d, d, Glass.Depth.FLOAT).also { it.glowX = 31f * d; it.glowY = 31f * d; t.background = it }
@@ -1587,6 +1619,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
     fun show(first: Boolean) {
         welcome.visibility = if (first) VISIBLE else GONE
         hub.visibility = if (first) GONE else VISIBLE
+        dock.visibility = if (first) GONE else VISIBLE
+        dockBack.visibility = GONE
         hub.translationX = 0f
         hub.alpha = 1f
         current?.scroll?.visibility = GONE
@@ -1637,8 +1671,12 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         }
     }
 
+    /** Set by the home screen: a few words on its pill, above the dock. */
+    var say: (String) -> Unit = {}
+
     fun setStatus(text: String) {
         (current?.status ?: hubStatus).text = text
+        if (text.isNotEmpty()) say(text)
         refreshAll()
     }
 
@@ -1798,6 +1836,8 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
 
 
     companion object {
+        /** The dock's height, dp. */
+        private const val DOCK = 64
         private val tileInfo = arrayOf(
             Triple("Home screen", "Widgets, layout, the verse, night mode", 0),
             Triple("Wallpaper & look", "Your photo, its look, rain on the glass, fonts", 1),

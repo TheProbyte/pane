@@ -1,8 +1,5 @@
 package tv.latentdiffusion.launcher
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -17,8 +14,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -100,7 +95,7 @@ class WidgetBar(
     private var glass: GlassDrawable? = null
     /** With no photo to frost: solid glass, rounded on the side that faces the screen. */
     private fun plainGlass() = Glass(26f * d, d, solid = true, corners = if (atTop) Glass.Corners.BOTTOM else Glass.Corners.TOP)
-    private var heightAnim: ValueAnimator? = null
+    private var heightAnim: Motion.Runner? = null
     /** Values shown in the Size tab, refreshed as you resize on the screen. */
     private val values = ArrayList<() -> Unit>()
 
@@ -140,10 +135,10 @@ class WidgetBar(
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downY = e.rawY
-                    grab.animate().scaleX(1.3f).setDuration(Motion.ms(120L)).start()
+                    Motion.squeeze(grab, 1.3f)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    grab.animate().scaleX(1f).setDuration(Motion.ms(200L)).start()
+                    Motion.squeeze(grab, 1f)
                     if (e.actionMasked == MotionEvent.ACTION_CANCEL) return@setOnTouchListener true
                     val dy = e.rawY - downY
                     val towardEdge = if (atTop) -dy else dy
@@ -182,7 +177,7 @@ class WidgetBar(
     }
 
     fun show() {
-        animate().cancel()
+        Motion.stop(this)
         flipping = false
         isOpen = true
         sel = -1
@@ -199,7 +194,7 @@ class WidgetBar(
         rebuild(false)
         alpha = 0f
         translationY = (if (atTop) -120f else 120f) * d
-        animate().translationY(0f).alpha(1f).setDuration(Motion.ms(420L)).setInterpolator(OvershootInterpolator(0.8f)).start()
+        Motion.glide(this, Motion.sheet(), y = 0f, alpha = 1f)
     }
 
     fun hide() {
@@ -207,9 +202,9 @@ class WidgetBar(
         isOpen = false
         flipping = false
         heightAnim?.cancel()
+        heightAnim = null
         ask?.hide()
-        animate().translationY((if (atTop) -100f else 100f) * d).alpha(0f).setDuration(Motion.ms(220L)).setInterpolator(DecelerateInterpolator())
-            .withEndAction { if (!isOpen) visibility = GONE }.start()
+        Motion.glide(this, Motion.leave(), y = (if (atTop) -100f else 100f) * d, alpha = 0f) { if (!isOpen) visibility = GONE }
     }
 
     /** Back while arranging: out of the library, then off the chosen piece. False when there's nothing to step back from. */
@@ -252,7 +247,7 @@ class WidgetBar(
     /** While a piece is moved the bar steps back a little. */
     fun dragging(on: Boolean) {
         dragAlpha = if (on) 0.55f else 1f
-        if (!flipping) animate().alpha(dragAlpha).setDuration(Motion.ms(160L)).start()
+        if (!flipping) Motion.glide(this, Motion.text(), y = 0f, alpha = dragAlpha)
     }
 
     /** The chosen piece moved or changed size: keep out of its way and show its new numbers. */
@@ -271,7 +266,7 @@ class WidgetBar(
     private fun avoid(r: RectF?) {
         if (r == null || !isOpen || flipping || height == 0) return
         val parentH = (parent as? View)?.height ?: return
-        val height = if (heightAnim?.isRunning == true && targetH > 0) targetH else height
+        val height = if (heightAnim != null && targetH > 0) targetH else height
         val m = 14f * d
         val myTop = if (atTop) 0f else (parentH - height).toFloat()
         val myBottom = myTop + height
@@ -286,8 +281,7 @@ class WidgetBar(
         if (top == atTop) return
         flipping = true
         val out = (if (atTop) -46f else 46f) * d
-        animate().cancel()
-        animate().alpha(0f).translationY(out).setDuration(Motion.ms(130L)).setInterpolator(DecelerateInterpolator()).withEndAction {
+        Motion.glide(this, Motion.leave(), y = out, alpha = 0f) {
             atTop = top
             val lp = layoutParams as? FrameLayout.LayoutParams
             if (lp != null) {
@@ -298,9 +292,8 @@ class WidgetBar(
             if (glass == null) background = plainGlass()
             applyPadding()
             translationY = (if (atTop) -46f else 46f) * d
-            animate().alpha(dragAlpha).translationY(0f).setDuration(Motion.ms(260L)).setInterpolator(OvershootInterpolator(1f))
-                .withEndAction { flipping = false; post { avoid(lastBox) } }.start()
-        }.start()
+            Motion.glide(this, Motion.sheet(), y = 0f, alpha = dragAlpha) { flipping = false; post { avoid(lastBox) } }
+        }
     }
 
     private fun setCollapsed(on: Boolean) {
@@ -346,31 +339,26 @@ class WidgetBar(
         val to = measuredHeight
         targetH = to
         heightAnim?.cancel()
+        heightAnim = null
         val lp = layoutParams
         if (lp != null && from > 0 && abs(to - from) > 1) {
             lp.height = from
             layoutParams = lp
-            heightAnim = ValueAnimator.ofInt(from, to).apply {
-                duration = 280L
-                interpolator = DecelerateInterpolator(2.2f)
-                addUpdateListener { lp.height = it.animatedValue as Int; layoutParams = lp }
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: Animator) {
-                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                        layoutParams = lp
-                    }
-                })
-                start()
+            val s = Motion.settle(0f)
+            s.to(1f)
+            heightAnim = Motion.run(this, s, { k -> lp.height = (from + (to - from) * k).roundToInt().coerceAtLeast(1); layoutParams = lp }) {
+                heightAnim = null
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                layoutParams = lp
             }
         }
         // …while the new contents ease in.
         if (body.visibility == VISIBLE) {
-            body.animate().cancel()
+            Motion.stop(body)
             body.alpha = 0f
             body.translationX = dir * 28f * d
             body.translationY = if (dir == 0) 10f * d else 0f
-            body.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(Motion.ms(260L))
-                .setInterpolator(DecelerateInterpolator(2f)).start()
+            Motion.glide(body, Motion.settle(), x = 0f, y = 0f, alpha = 1f)
         }
         // Taller now? Make sure it isn't sitting over the piece.
         post { avoid(lastBox) }
@@ -399,7 +387,7 @@ class WidgetBar(
         if (animated && t != shownTitle) {
             title.alpha = 0f
             title.translationY = 6f * d
-            title.animate().alpha(1f).translationY(0f).setDuration(Motion.ms(200L)).start()
+            Motion.glide(title, Motion.text(), y = 0f, alpha = 1f)
         }
         shownTitle = t
         when {
@@ -471,8 +459,7 @@ class WidgetBar(
             val was = t.tag == true
             Controls.paintPill(t, on, Retro.RING[1])
             if (on && !was) {
-                t.scaleX = 0.9f; t.scaleY = 0.9f
-                t.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ms(240L)).setInterpolator(OvershootInterpolator(3f)).start()
+                Motion.squeeze(t, 1f, from = 0.9f)
             }
             t.tag = on
             if (on) selView = t
@@ -840,9 +827,7 @@ class WidgetBar(
             Controls.paintPill(t, false)
             t.setOnClickListener {
                 tick()
-                t.animate().scaleX(1.08f).scaleY(1.08f).setDuration(Motion.ms(90L)).withEndAction {
-                    t.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ms(200L)).setInterpolator(OvershootInterpolator(2.5f)).start()
-                }.start()
+                Motion.squeeze(t, 1f, from = 1.08f)
                 onPick(o)
             }
             row.addView(t, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8f) })
@@ -929,14 +914,14 @@ class WidgetBar(
             t.setOnTouchListener { v, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(Motion.ms(90L)).start()
+                        Motion.squeeze(v, 0.88f)
                         held = 0
                         interval = 110L
                         t.postDelayed(repeat, 380L)
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         t.removeCallbacks(repeat)
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ms(220L)).setInterpolator(OvershootInterpolator(3f)).start()
+                        Motion.squeeze(v, 1f)
                         // A tap is one step; a scroll that started here changes nothing.
                         val tapped = e.actionMasked == MotionEvent.ACTION_UP && held == 0
                         if (tapped) { tick(); bump() }
@@ -1020,9 +1005,7 @@ class WidgetBar(
             Controls.paintPill(t, false)
             t.setOnClickListener {
                 tick()
-                t.animate().scaleX(1.06f).scaleY(1.06f).setDuration(Motion.ms(90L)).withEndAction {
-                    t.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ms(180L)).start()
-                }.start()
+                Motion.squeeze(t, 1f, from = 1.06f)
                 listener.moveTo(i)
                 // "Grows from" may have changed with it.
                 post { if (isOpen) rebuild(false) }
@@ -1075,14 +1058,14 @@ class WidgetBar(
         t.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(Motion.ms(90L)).start()
+                    Motion.squeeze(v, 0.9f)
                     held = 0
                     interval = 120L
                     t.postDelayed(repeat, 380L)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     t.removeCallbacks(repeat)
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ms(220L)).setInterpolator(OvershootInterpolator(3f)).start()
+                    Motion.squeeze(v, 1f)
                     // A tap is one step; a scroll that started here moves nothing.
                     val tapped = e.actionMasked == MotionEvent.ACTION_UP && held == 0
                     if (tapped) { tick(); listener.nudge(dx, dy) }
@@ -1118,10 +1101,7 @@ class WidgetBar(
                 }
                 val cell = libraryCell(k, k.type in have)
                 // The library's cells arrive one after another.
-                cell.alpha = 0f
-                cell.translationY = 12f * d
-                cell.animate().alpha(1f).translationY(0f).setStartDelay(30L + n * 18L).setDuration(Motion.ms(240L))
-                    .setInterpolator(DecelerateInterpolator(2f)).withEndAction { cell.animate().setStartDelay(0L) }.start()
+                Motion.enter(cell, 30L + n * 18L, 12f)
                 n++
                 row!!.addView(cell, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     rightMargin = if (i % 2 == 0) dp(8f) else 0
@@ -1156,9 +1136,7 @@ class WidgetBar(
         cell.setOnClickListener {
             if (!isOpen || !adding) return@setOnClickListener
             tick()
-            cell.animate().setStartDelay(0L).scaleX(0.94f).scaleY(0.94f).setDuration(Motion.ms(80L)).withEndAction {
-                cell.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ms(160L)).start()
-            }.start()
+            Motion.squeeze(cell, 1f, from = 0.94f)
             adding = false
             listener.add(k.type)
             // Nothing new chosen (an Android widget picker that's still open, or was cancelled): back to the list.
