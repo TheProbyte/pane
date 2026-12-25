@@ -241,7 +241,25 @@ object DebugHooks {
             "search_plan" -> { a.openSearch(); a.sheet.postDelayed({ a.sheet.debugType("dinner friday 7pm") }, 700L) }
             "search_dots" -> { Dots.demo(a.repo.apps.filterIndexed { i, _ -> i % 2 == 0 }); a.openSearch() }
             "pad", "pad_pen" -> { a.scratch.open(); a.scratch.postDelayed({ a.scratch.debugDraw(doodle(), shot == "pad_pen") }, 700L) }
-            // A drawing on home, placed and left there.
+            // A drawing on home by itself, then the editor with a piece chosen.
+            "doodle" -> {
+                a.openWidgetEditor()
+                a.debugCloseWidgets()
+                val list = HomeWidgets.load(a.store)
+                val lines = doodle().mapIndexed { i, l -> Triple(Retro.RETRO_RING[i], 6f, FloatArray(l.size) { l[it] * 411f }) }
+                if (list != null && list.none { it.type == HomeWidgets.DOODLE }) Doodles.save(a, lines)?.let { (id, w, h) ->
+                    list.add(HomeWidgets.Piece(HomeWidgets.nextUid(list), HomeWidgets.DOODLE, 0.1f, 0.42f, scale = 0.8f).also {
+                        it.opt.put("doodle", id).put("w", w.toDouble()).put("h", h.toDouble())
+                    })
+                    HomeWidgets.save(a.store, list.toMutableList())
+                    arc.invalidate()
+                }
+            }
+            "select" -> {
+                a.openWidgetEditor()
+                arc.postDelayed({ arc.widgetPieces()?.firstOrNull { it.type == HomeWidgets.DATE }?.let { arc.selectPiece(it.uid) } }, 900L)
+            }
+            // The pad's own way there, start to finish.
             "pinned" -> {
                 a.scratch.open()
                 a.scratch.postDelayed({ a.scratch.debugDraw(doodle(), false); a.scratch.debugPin() }, 900L)
