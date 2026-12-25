@@ -295,6 +295,11 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             override fun add(type: Int) {
                 when (type) {
                     HomeWidgets.APPWIDGET -> pickAppWidget()
+                    HomeWidgets.DOODLE -> {
+                        closeWidgetEditor()
+                        scratch.open()
+                        toast("Draw it, then Pin to home in the pen's options.")
+                    }
                     HomeWidgets.TEXT -> arc.addPiece(type)?.let { editPieceText(it) }
                     HomeWidgets.STEPS -> { arc.addPiece(type); if (!PieceData.hasSteps(this@MainActivity)) askForSteps() }
                     HomeWidgets.NEXT_EVENT, HomeWidgets.WEEK -> {
@@ -355,6 +360,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         scratch = ScratchPad(this, store, { c -> drawHomeForGlass(c) }) { msg, action, act ->
             if (::undoPill.isInitialized) undoPill.show(msg, Retro.RING[1], action, if (act == null) 2500L else 5000L) { act?.invoke() }
         }
+        scratch.onPin = { lines, text -> pinDrawing(lines, text) }
         root.addView(scratch, FrameLayout.LayoutParams(match, match))
         placer = PhotoPlacer(this, store, { albumFiles() }) { changed ->
             // The one showing now was moved: show it as it was left.
@@ -367,6 +373,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         widgetBar.ask = ask
         mendPhotoSets()
         Profiles.sweep(this, store)
+        Doodles.sweep(this, store)
         Dots.onChange = { dotsChanged() }
         repo.markBadges()
         sheet.onAppMenu = { app, fromList -> openIconMenu(app, fromList) }
@@ -974,6 +981,16 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         arc.editingWidgets = true
         widgetLayer.passThrough = true
         widgetBar.show()
+    }
+
+    /** The pad's page on home, picked up and ready to be put where you want it. */
+    private fun pinDrawing(lines: List<Triple<Int, Float, FloatArray>>, text: String): Boolean {
+        val saved = if (lines.isEmpty()) null else Doodles.save(this, lines)
+        if (saved == null && text.isEmpty()) return false
+        openWidgetEditor()
+        if (text.isNotEmpty()) arc.addPiece(HomeWidgets.TEXT)?.let { it.opt.put("text", text); arc.piecesStyled() }
+        if (saved != null) arc.addDoodle(saved.first, saved.second, saved.third)
+        return true
     }
 
     private fun closeWidgetEditor() {

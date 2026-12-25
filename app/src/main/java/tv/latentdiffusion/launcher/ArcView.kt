@@ -2486,6 +2486,12 @@ class ArcView(context: Context, private val host: Host) : View(context) {
 
     fun selectPiece(uid: Int) = editor.select(uid)
     fun addPiece(type: Int): HomeWidgets.Piece? = editor.add(type)
+    /** A drawing from the pad, [w] x [h] dp as it was drawn: at a size that leaves room beside it. */
+    fun addDoodle(id: String, w: Float, h: Float) = editor.add(HomeWidgets.DOODLE) {
+        it.opt.put("doodle", id).put("w", w.toDouble()).put("h", h.toDouble())
+        val k = HomeWidgets.kind(HomeWidgets.DOODLE)
+        it.scale = minOf(1f, width / d * 0.5f / w, height / d * 0.24f / h).coerceIn(k.minScale, k.maxScale)
+    }
     fun addAppWidgetPiece(id: Int, wDp: Float, hDp: Float, label: String) {
         editor.add(HomeWidgets.APPWIDGET) { it.w = wDp; it.h = hDp; it.opt.put("id", id).put("label", label) }
     }

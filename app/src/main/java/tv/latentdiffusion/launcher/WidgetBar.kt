@@ -1150,7 +1150,7 @@ class WidgetBar(
             HomeWidgets.DIVIDER, HomeWidgets.STEPS, HomeWidgets.TEXT, HomeWidgets.BUTTONS, HomeWidgets.PORTRAIT,
             HomeWidgets.GLUCOSE, HomeWidgets.GLUCOSE_GRAPH, HomeWidgets.DATE, HomeWidgets.WEATHER, HomeWidgets.BATTERY,
             HomeWidgets.VERSE, HomeWidgets.MUSIC, HomeWidgets.COUNTDOWN, HomeWidgets.NOW)
-        private val TINTED = setOf(HomeWidgets.BATTERY, HomeWidgets.GLUCOSE_GRAPH, HomeWidgets.BUTTONS, HomeWidgets.DIVIDER)
+        private val TINTED = setOf(HomeWidgets.BATTERY, HomeWidgets.GLUCOSE_GRAPH, HomeWidgets.BUTTONS, HomeWidgets.DIVIDER, HomeWidgets.DOODLE)
     }
 }
 

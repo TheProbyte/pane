@@ -37,6 +37,7 @@ object HomeWidgets {
     const val DIVIDER = 22
     const val SPACER = 23
     const val PORTRAIT = 24
+    const val DOODLE = 25
 
     /** What a piece can be resized by: its corner (size) always; some also stretch wider or taller. */
     const val GROW_SCALE = 0
@@ -82,6 +83,7 @@ object HomeWidgets {
         Kind(NOW, "Music + countdown", "One line that takes turns", "Now"),
         Kind(VERSE, "Verse", "Today's verse", "Words", grow = GROW_WIDE, minScale = 0.6f, maxScale = 2.2f, defW = 0f, minW = 120f),
         Kind(TEXT, "Your words", "Anything you like", "Words", grow = GROW_WIDE, minScale = 0.4f, maxScale = 4f, minW = 60f),
+        Kind(DOODLE, "Drawing", "Something you drew on the pad", "Words", minScale = 0.15f, maxScale = 3f, text = false),
         Kind(BUTTONS, "Quick buttons", "Flashlight, Do Not Disturb…", "Controls", text = false),
         Kind(APPWIDGET, "Android widget", "Any app's widget, in a glass frame", "Widgets", grow = GROW_BOTH, text = false, defW = 220f, defH = 110f, minW = 80f, minH = 48f, minScale = 0.5f, maxScale = 1.6f),
         Kind(STRIPE, "Color bar", "The little retro stripe", "Layout", grow = GROW_WIDE, text = false, defW = 120f, minW = 24f),

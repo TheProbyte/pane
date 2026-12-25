@@ -92,11 +92,14 @@ object Profiles {
         return best
     }
 
+    /** The layouts of the profiles not in use. */
+    fun layouts(store: Store): List<String> = list(store).filter { it.id != store.profile }
+        .mapNotNull { store.profileSnap(it.id)?.optJSONObject("home_widgets")?.optString("v") }
+
     /** Android widgets that profiles not in use still have on them (so they're not thrown away). */
     fun widgetIds(store: Store): Set<Int> {
         val out = HashSet<Int>()
-        for (p in list(store)) {
-            val json = store.profileSnap(p.id)?.optJSONObject("home_widgets")?.optString("v") ?: continue
+        for (json in layouts(store)) {
             try {
                 val a = JSONObject(json).getJSONArray("p")
                 for (i in 0 until a.length()) {

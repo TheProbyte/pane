@@ -58,6 +58,9 @@ class ScratchPad(
     private val clearW = 34f * d
     private val fullW get() = (paneW + shadowW).toFloat()
 
+    /** Set by home: puts the drawing (its lines, in dp) and the words on home as widgets, ready to place. False if it couldn't. */
+    var onPin: ((List<Triple<Int, Float, FloatArray>>, String) -> Boolean)? = null
+
     /** One line drawn: its colour, its width in pixels, and its points as x, y pairs across the pane. */
     private class Line(val color: Int, val w: Float, val p: FloatArray)
 
@@ -67,6 +70,8 @@ class ScratchPad(
     /** What two fingers tapped take back: a line drawn, or lines rubbed out or cleared (and the words cleared). */
     private class Step(val added: Line?, val removed: List<Pair<Int, Line>>, val words: String? = null)
     private val steps = ArrayList<Step>()
+    /** The page last pinned to home, so two fingers tapped on the empty pad bring it back. */
+    private var pinned: Step? = null
     /** The eraser: a finger rubs out whole lines it passes over. */
     private var erasing = false
     private var rubbing: ArrayList<Pair<Int, Line>>? = null
@@ -524,13 +529,15 @@ class ScratchPad(
             dot.color = Retro.withAlpha(penColor, a)
             c.drawCircle(x, rowSizes, max(1.5f * d, SIZES[i] * d / 2f), dot)
         }
-        // The eraser and Clear page, side by side along the bottom.
+        // The eraser, Clear page and Pin to home, side by side along the bottom.
         val pb = card.bottom - 16f * d
-        val mid = card.centerX()
-        eraseR.set(card.left + 16f * d, pb - 42f * d, mid - 5f * d, pb)
-        clearR.set(mid + 5f * d, pb - 42f * d, card.right - 16f * d, pb)
+        val pw = (card.width() - 32f * d - 16f * d) / 3f
+        for (k in pills.indices) {
+            val l = card.left + 16f * d + k * (pw + 8f * d)
+            pills[k].set(l, pb - 42f * d, l + pw, pb)
+        }
         val canClear = strokes.isNotEmpty() || !words.text.isNullOrEmpty()
-        for ((k, rr) in listOf(eraseR, clearR).withIndex()) {
+        for ((k, rr) in pills.withIndex()) {
             val lit = k == 0 && erasing
             btnFill.color = Retro.withAlpha(Color.WHITE, (if (lit) 0.18f else 0.07f) * a)
             c.drawRoundRect(rr, rr.height() / 2f, rr.height() / 2f, btnFill)
@@ -539,13 +546,13 @@ class ScratchPad(
             c.drawRoundRect(rr, rr.height() / 2f, rr.height() / 2f, btnLine)
             pillText.typeface = Fonts.bodyMedium
             pillText.textSize = 14f * d
-            pillText.color = Retro.withAlpha(Retro.INK, (if (k == 1 && !canClear) 0.35f else 0.9f) * a)
-            c.drawText(if (k == 0) "Eraser" else "Clear page", rr.centerX(), rr.centerY() + pillText.textSize * 0.35f, pillText)
+            pillText.color = Retro.withAlpha(Retro.INK, (if (k > 0 && !canClear) 0.35f else 0.9f) * a)
+            c.drawText(PILLS[k], rr.centerX(), rr.centerY() + pillText.textSize * 0.35f, pillText)
         }
     }
 
-    private val eraseR = RectF()
-    private val clearR = RectF()
+    /** Eraser, Clear page, Pin to home. */
+    private val pills = Array(3) { RectF() }
     private val pillText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     private fun showOptions(on: Boolean) {
@@ -648,13 +655,15 @@ class ScratchPad(
         } else if (abs(y - rowSizes) < 24f * d) {
             val i = sizeAt.indices.minByOrNull { abs(sizeAt[it] - x) } ?: return true
             if (store.scratchSize != i || erasing) { store.scratchSize = i; erasing = false; tick() }
-        } else if (x >= eraseR.left - pad && x <= eraseR.right + pad && y >= eraseR.top - pad && y <= eraseR.bottom + pad) {
-            erasing = !erasing
-            tick()
-            // On: the card tucks away so you can rub out straight away.
-            if (erasing) showOptions(false)
-        } else if (x >= clearR.left - pad && x <= clearR.right + pad && y >= clearR.top - pad && y <= clearR.bottom + pad) {
-            clearPage()
+        } else when (pills.indexOfFirst { x >= it.left - pad && x <= it.right + pad && y >= it.top - pad && y <= it.bottom + pad }) {
+            0 -> {
+                erasing = !erasing
+                tick()
+                // On: the card tucks away so you can rub out straight away.
+                if (erasing) showOptions(false)
+            }
+            1 -> clearPage()
+            2 -> pinPage()
         }
         invalidate()
         return true
@@ -853,6 +862,26 @@ class ScratchPad(
         }
     }
 
+    /** Pin to home: the page becomes widgets on home and the pad goes; two fingers tapped here bring it back. */
+    private fun pinPage() {
+        val text = words.text.toString()
+        val ok = (strokes.isNotEmpty() || text.isNotBlank()) &&
+            onPin?.invoke(strokes.map { s -> Triple(s.color, s.w / d, FloatArray(s.p.size) { s.p[it] / d }) }, text.trim()) == true
+        if (!ok) {
+            if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.REJECT)
+            return
+        }
+        if (store.haptics != 0) performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        pinned = Step(null, strokes.mapIndexed { i, s -> i to s }, text)
+        strokes.clear()
+        stopTyping()
+        words.setText("")
+        words.visibility = GONE
+        erasing = false
+        store.scratch = ""
+        slideOut()
+    }
+
     /** While it's open, how much of the bottom the pad's buttons (and card) take: the pill sits above them. */
     fun coverBottom(): Int {
         val top = if (optOpen) card.top else btn[0].top
@@ -860,6 +889,7 @@ class ScratchPad(
     }
 
     private fun undo(step: Step) {
+        if (step === pinned) pinned = null
         step.added?.let { strokes.remove(it) }
         for ((i, s) in step.removed) strokes.add(i.coerceIn(0, strokes.size), s)
         if (!step.words.isNullOrEmpty() && words.text.isNullOrEmpty()) {
@@ -897,6 +927,7 @@ class ScratchPad(
     private fun restore() {
         strokes.clear()
         steps.clear()
+        pinned?.let { steps.add(it) }
         val j = store.scratch
         if (!j.startsWith("{")) return
         try {
@@ -973,6 +1004,7 @@ class ScratchPad(
     }
 
     companion object {
+        private val PILLS = arrayOf("Eraser", "Clear page", "Pin to home")
         private const val COLOURS = 8
         /** How far around your finger the eraser reaches, in dp. */
         private const val RUB = 14f

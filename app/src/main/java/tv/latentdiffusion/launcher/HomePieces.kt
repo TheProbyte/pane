@@ -925,6 +925,15 @@ class HomePieces(private val view: View, private val env: Env) {
             HomeWidgets.APPWIDGET -> return renderAppWidget(c, p, a, lv)
             HomeWidgets.DIVIDER -> return renderDivider(c, p, a, lv)
             HomeWidgets.SPACER -> return renderSpacer(c, p, a, lv)
+            HomeWidgets.DOODLE -> {
+                val w = p.opt.optDouble("w", 0.0).toFloat()
+                val h = p.opt.optDouble("h", 0.0).toFloat()
+                val doodle = Doodles.get(view.context, p.opt.optString("doodle")) { view.invalidate() }
+                if (w <= 0f || h <= 0f) return placeholder(c, p, lv, a, "Drawing")
+                lv.nw = w * d
+                lv.nh = h * d
+                if (c != null) doodle?.draw(c, d, a, if (p.color == 0) null else tint(p, Retro.INK))
+            }
             else -> return placeholder(c, p, lv, a, HomeWidgets.kind(p.type).name)
         }
         return false
