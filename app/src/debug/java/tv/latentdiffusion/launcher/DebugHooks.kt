@@ -249,6 +249,7 @@ object DebugHooks {
                 val lines = doodle().mapIndexed { i, l -> Triple(Retro.RETRO_RING[i], 6f, FloatArray(l.size) { l[it] * 411f }) }
                 if (list != null && list.none { it.type == HomeWidgets.DOODLE }) Doodles.save(a, lines)?.let { (id, w, h) ->
                     list.add(HomeWidgets.Piece(HomeWidgets.nextUid(list), HomeWidgets.DOODLE, 0.1f, 0.42f, scale = 0.8f).also {
+                        it.shade = 0f
                         it.opt.put("doodle", id).put("w", w.toDouble()).put("h", h.toDouble())
                     })
                     HomeWidgets.save(a.store, list.toMutableList())

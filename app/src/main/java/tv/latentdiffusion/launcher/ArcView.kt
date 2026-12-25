@@ -2510,6 +2510,7 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     fun addDoodle(id: String, w: Float, h: Float) = editor.add(HomeWidgets.DOODLE) {
         it.opt.put("doodle", id).put("w", w.toDouble()).put("h", h.toDouble())
         val k = HomeWidgets.kind(HomeWidgets.DOODLE)
+        it.shade = 0f // words need a soft shadow on a bright photo; a drawing looks smudged with one
         it.scale = minOf(1f, width / d * 0.5f / w, height / d * 0.24f / h).coerceIn(k.minScale, k.maxScale)
     }
     fun addAppWidgetPiece(id: Int, wDp: Float, hDp: Float, label: String) {
