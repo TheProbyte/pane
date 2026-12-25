@@ -2351,7 +2351,7 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
                 val day = if (found.savedAt > 0L) " from " + java.time.Instant.ofEpochMilli(found.savedAt).atZone(java.time.ZoneId.systemDefault())
                     .format(java.time.format.DateTimeFormatter.ofPattern("MMMM d")) else ""
                 val photos = found.photos
-                ask.show("Restore this backup?", "Your rings, apps, folders, layout and settings become the ones$day" +
+                ask.show("Restore this backup?", "Your rings, apps, folders, layout and settings become the ones saved$day" +
                     (if (photos > 0) ", with its $photos photos." else ". It has no photo sets in it, so yours stay as they are."),
                     listOf(Ask.Button("Cancel") { setup.setStatus("Nothing changed."); true },
                         Ask.Button("Restore", main = true) { applyBackup(found); true }))

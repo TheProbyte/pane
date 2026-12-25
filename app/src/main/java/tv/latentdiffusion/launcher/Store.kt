@@ -582,7 +582,7 @@ class Store(ctx: Context) {
      * Returns how many values were restored.
      */
     fun importJson(json: org.json.JSONObject, keepPhotos: Boolean): Int {
-        fun stays(k: String) = k.startsWith("dexcom_") || keepPhotos && (k.startsWith("album_") || k.startsWith("profile"))
+        fun stays(k: String) = k.startsWith("dexcom_") || k == "glucose_bug" || keepPhotos && (k.startsWith("album_") || k.startsWith("profile"))
         val e = prefs.edit()
         for (k in prefs.all.keys) if (!stays(k)) e.remove(k)
         var n = 0

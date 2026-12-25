@@ -6,6 +6,14 @@ A="$ANDROID_HOME/platform-tools/adb"
 P=tv.latentdiffusion.launcher
 APK="$1"; OUT="$2"
 mkdir -p "$OUT"
+
+# Small copies, for the shots branch (screens.yml puts them there), however far this gets.
+shrink() {
+  command -v convert > /dev/null || return 0
+  mkdir -p "$OUT/small"
+  for f in "$OUT"/*.png; do convert "$f" -resize 540x -quality 84 "$OUT/small/$(basename "$f" .png).jpg" || true; done
+}
+trap shrink EXIT
 "$A" install -r "$APK"
 "$A" shell svc power stayon true
 "$A" shell settings put system screen_off_timeout 2147483647
@@ -52,7 +60,7 @@ shot welcome 8
 shot home 9
 for s in hold hold_ring dots search search_plan search_dots settings settings_0 settings_1 settings_2 settings_3 settings_4 settings_5 settings_6 profiles \
   calendar calendar_april plan menu menu_more ask undo look place weather_card battery_card music_card glucose_card glucose_day pad pad_pen \
-  tour tour_dot tour_search widgets grain grain_dawn grain_sunset grain_night grain_hold grain_hold_ring pin; do
+  tour tour_dot tour_search grain grain_dawn grain_sunset grain_night grain_hold grain_hold_ring; do
   shot "$s"
 done
 # With the phone's animations off (Remove animations), everything should land at once and still look right.
@@ -64,8 +72,9 @@ for s in home settings calendar undo; do
   snap "still_$s"
 done
 crashes
-# Small copies, for the shots branch (screens.yml puts them there).
-if command -v convert > /dev/null; then
-  mkdir -p "$OUT/small"
-  for f in "$OUT"/*.png; do convert "$f" -resize 540x -quality 84 "$OUT/small/$(basename "$f" .png).jpg" || true; done
-fi
+# The widget editor last, and only a warning if it doesn't make it: it can be too much for the emulator's drawn graphics.
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do "$A" shell settings put global "$k" 1; done
+for s in widgets pin; do
+  (shot "$s" 7) || { echo "::warning::No picture of $s."; break; }
+done
+exit 0

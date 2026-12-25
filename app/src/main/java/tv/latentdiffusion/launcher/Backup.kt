@@ -79,7 +79,7 @@ object Backup {
         ZipInputStream(b).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
-                if (e.isDirectory || !OK.matches(e.name)) continue
+                if (e.isDirectory || !OK.matches(e.name) || ".." in e.name) continue
                 val f = File(dir, e.name)
                 f.parentFile?.mkdirs()
                 f.outputStream().use { z.copyTo(it) }
