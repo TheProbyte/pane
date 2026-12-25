@@ -56,6 +56,16 @@ crashes() {
   grep -E "Total frames rendered|Janky frames|percentile" "$OUT/frames.txt" | head -8
 }
 
+# "shots: a b c" in the commit's message takes only those (quicker when only they changed).
+ONLY="$(printf '%s' "${MESSAGE:-}" | grep -oE '^shots: [a-z_0-9 ]+$' | head -1 | cut -d' ' -f2- || true)"
+if [ -n "$ONLY" ]; then
+  echo "Only: $ONLY"
+  shot home 9
+  for s in $ONLY; do shot "$s" 7; done
+  crashes
+  exit 0
+fi
+
 shot welcome 8
 shot home 9
 for s in hold hold_ring dots search search_plan search_dots settings settings_0 settings_1 settings_2 settings_3 settings_4 settings_5 settings_6 profiles \

@@ -83,6 +83,8 @@ jobs:
         run: (sudo apt-get update && sudo apt-get install -y imagemagick) > /dev/null || true
 
       - name: Photograph the screens
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: bash .github/screens.sh app-debug.apk screens
 
       - name: Keep the emulator's own log with the screenshots

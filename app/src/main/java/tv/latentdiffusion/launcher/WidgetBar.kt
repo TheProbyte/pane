@@ -165,7 +165,7 @@ class WidgetBar(
         body.orientation = VERTICAL
         bodyScroll.isVerticalScrollBarEnabled = false
         bodyScroll.overScrollMode = OVER_SCROLL_NEVER
-        bodyScroll.isVerticalFadingEdgeEnabled = true
+        bodyScroll.isVerticalFadingEdgeEnabled = !HomeBackdrop.soft // the emulator the screenshots run on stops at it
         bodyScroll.setFadingEdgeLength(dp(20f))
         bodyScroll.addView(body, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(bodyScroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
