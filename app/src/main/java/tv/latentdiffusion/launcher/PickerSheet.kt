@@ -93,6 +93,8 @@ class PickerSheet(ctx: Context, private val repo: AppRepo, private val store: St
 
     var isOpen = false
         private set
+    /** Open for searching, rather than for picking an app. */
+    val isSearch get() = mode == Mode.SEARCH
 
     init {
         visibility = GONE

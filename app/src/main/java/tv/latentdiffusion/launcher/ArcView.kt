@@ -267,6 +267,9 @@ class ArcView(context: Context, private val host: Host) : View(context) {
     val resting get() = !dragging && !menuOpen && folder == null && !homeMenu.isOpen && !editingWidgets && !placing && !revealing &&
         !gCardOpen && !mCardOpen && !wCardOpen && !bCardOpen
 
+    /** For the tour: what's going on here, "" when it's just home. */
+    val busyWith: String get() = when { dragging -> "dot"; homeMenu.isOpen -> "menu"; resting -> ""; else -> "other" }
+
     fun closeHomeMenu() { if (homeMenu.isOpen) homeMenu.close() }
 
     /** Shows rain for a moment (rain on the glass then follows the real weather). */

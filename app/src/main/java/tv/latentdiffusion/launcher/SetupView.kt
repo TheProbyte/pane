@@ -1315,7 +1315,7 @@ class SetupView(ctx: Context, private val store: Store, private val actions: Act
         switchRow("Double-tap the dot for the last app", null, "recent previous switch", get = { store.doubleTapDot }, set = { store.doubleTapDot = it })
         switchRow("Swipe left for the scratchpad", { "A drawing pad that goes into Notes when you leave it" }, "scratchpad notes jot swipe left",
             get = { store.scratchOn }, set = { store.scratchOn = it })
-        linkRow({ "Show the tour again" }, { "A quick walk through the dot, search, swipes and the menu" }, "tutorial help guide onboarding how") { actions.showTour() }
+        linkRow({ "Show the tour again" }, { "Try each gesture on your own home screen, about a minute" }, "tutorial help guide onboarding how") { actions.showTour() }
         pillRow("Search's app row", listOf("Left to right", "Right to left"), "recents search drawer order reverse direction right to left",
             sub = { if (store.recentsRight) "The newest recent app and the best match sit on the right" else "The newest recent app and the best match sit on the left" },
             get = { if (store.recentsRight) 1 else 0 }, set = { store.recentsRight = it == 1 })

@@ -355,7 +355,15 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
         widgetBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (undoPill.visibility == android.view.View.VISIBLE) undoPill.reposition() }
         iconMenu = IconMenu(this, store) { sheet.glassSource?.invoke() }
         root.addView(iconMenu, FrameLayout.LayoutParams(match, match))
-        tour = Tour(this, store) { sheet.glassSource?.invoke() }
+        tour = Tour(this, store, { sheet.glassSource?.invoke() }) {
+            when {
+                !isResumedNow || setup.isShowing || widgetBar.isOpen || lookEditor.isOpen || placer.isOpen || ask.isOpen || iconMenu.isOpen -> "other"
+                sheet.isOpen -> if (sheet.isSearch) "search" else "other"
+                calendar.isOpen -> "calendar"
+                scratch.isOpen -> "pad"
+                else -> arc.busyWith
+            }
+        }
         root.addView(tour, FrameLayout.LayoutParams(match, match))
         scratch = ScratchPad(this, store, { c -> drawHomeForGlass(c) }) { msg, action, act ->
             if (::undoPill.isInitialized) undoPill.show(msg, Retro.RING[1], action, if (act == null) 2500L else 5000L) { act?.invoke() }
@@ -405,13 +413,13 @@ class MainActivity : Activity(), ArcView.Host, SetupView.Actions {
             ask.isOpen -> ask.hide()
             widgetBar.isOpen -> if (!widgetBar.back()) closeWidgetEditor()
             iconMenu.isOpen -> iconMenu.hide()
-            tour.isOpen -> tour.hide()
             scratch.isOpen -> scratch.hide()
             placer.isOpen -> placer.close()
             lookEditor.isOpen -> lookEditor.hide()
             calendar.isOpen && !sheet.isOpen && !setup.isShowing -> { if (!calendar.back()) calendar.close() }
             sheet.isOpen -> sheet.hide()
             setup.isShowing && store.setupDone -> { if (!setup.back()) setup.hide() }
+            tour.isOpen && arc.resting -> tour.hide()
             else -> arc.reset()
         }
     }
