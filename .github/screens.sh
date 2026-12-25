@@ -85,7 +85,7 @@ done
 crashes
 # The widget editor last, and only a warning if it doesn't make it: it's a lot for the emulator's drawn graphics.
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do timeout 40 "$A" shell settings put global "$k" 1; done
-for s in pieces doodle widgets select pinned pin; do
+for s in pieces widgets select doodle pinned pin; do
   (shot "$s" 7) || { echo "::warning::No picture of $s."; break; }
 done
 exit 0
